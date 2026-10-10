@@ -2,6 +2,12 @@
 
 # wasm4pm v26.6.9 — Performance Characterisation
 
+> **ARCHIVED / SUPERSEDED.** This is a v26.6.9 characterisation retained for
+> historical reference; the current release is v26.10.8. Current benchmark
+> results supersede this document:
+> `superseded-by: docs/reference/benchmarks.md`.
+> Numbers below are as-of v26.6.9 and must not be cited as current.
+
 **Platform:** darwin arm64, Node v25.9.0  
 **Version:** v26.6.9 (CalVer: June 9 2026)  
 **Primary dataset:** BPI 2020 Travel Permits Actual — 10,500 traces / 56,437 events / 17 activities  

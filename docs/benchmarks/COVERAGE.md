@@ -8,6 +8,13 @@ Phase-3 benchmark completeness audit for `wasm4pm`. Enumerates every Criterion
 bench target, its primary metric, whether it is grounded on real event-log data,
 and the remaining gaps. Generated/updated by the benchmark completeness critic.
 
+> **Registration note (2026-10-10 audit):** `benches/cognition_infeasible.rs`
+> and `benches/enterprise_architecture.rs` have **no `[[bench]]` entry** in
+> `wasm4pm/Cargo.toml` — cargo auto-discovers them as implicit bench targets,
+> so the "all standalone benches are registered" claim above is not literally
+> true. `benches/helpers.rs` is likewise auto-discovered by cargo and compiles
+> as an **empty bench target** (it is a shared module with no `fn main`).
+
 ## Registration status
 
 All standalone Criterion benches in `wasm4pm/benches/*.rs` are now registered in
@@ -19,9 +26,10 @@ them): `anti_fake`, `native_api_bench`, `ocel_export`, `parser_bench`,
 `route_driven_tdd`, `self_conformance`. All six compile clean under
 `cargo bench -p wasm4pm --bench <name> --no-run`.
 
-`benches/helpers.rs` is intentionally **not** registered — it is a shared
-module (`#[path = "helpers.rs"] mod helpers;`) included by other benches, not a
-standalone target.
+`benches/helpers.rs` is intentionally **not** listed as a `[[bench]]` target —
+it is a shared module (`#[path = "helpers.rs"] mod helpers;`) included by other
+benches. Note, however, that cargo's bench auto-discovery still picks it up and
+builds it as an empty bench target (see the registration note above).
 
 `benches/closed_claw/` is registered as a single target (`name = "closed_claw"`,
 `path = "benches/closed_claw/mod.rs"`).

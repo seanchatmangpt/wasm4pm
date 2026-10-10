@@ -47,8 +47,8 @@ Doctor diagnosis is inspection-only. Repairs are selected from a structured regi
 ### Discover from an event log
 
 ```bash
-wpm run data/small-example.xes -a dfg
-wpm algorithms
+wpm model discover data/small-example.xes
+wpm help algorithms
 ```
 
 Do not infer the number or standing of algorithms from this README. Query the current CLI and inspect the versioned reachability and behavior evidence for release claims.
@@ -56,9 +56,9 @@ Do not infer the number or standing of algorithms from this README. Query the cu
 ### Execute and replay an object-centric session
 
 ```bash
-wpm evidence session data/example-ocel-v2.json --object-type Order
+wpm evidence session <ocel-v2.json> --object-type Order
 
-wpm evidence session data/example-ocel-v2.json \
+wpm evidence session <ocel-v2.json> \
   --object-type Order \
   --mode replay \
   --session .wasm4pm/sessions/<run-id>.json
