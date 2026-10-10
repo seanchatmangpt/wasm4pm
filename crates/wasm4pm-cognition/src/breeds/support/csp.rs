@@ -1,5 +1,6 @@
 #![allow(missing_docs)]
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
 
 #[derive(Debug, Clone)]
 pub struct CspVar {
@@ -23,6 +24,27 @@ pub enum TraceEvent {
     Backtrack { var: String },
     Verdict { satisfiable: bool },
 }
+
+/// Typed error for constraint stores: a constraint may reference a variable
+/// that was never declared via [`CspStore::add_var`] (no domain). Surfaced as
+/// a typed `Err` instead of a panic so breeds refuse malformed input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CspError {
+    /// A constraint (or revise arc) names a variable with no declared domain.
+    UndeclaredVariable { var: String },
+}
+
+impl fmt::Display for CspError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CspError::UndeclaredVariable { var } => {
+                write!(f, "constraint references undeclared variable: {}", var)
+            }
+        }
+    }
+}
+
+impl std::error::Error for CspError {}
 
 pub struct CspStore {
     pub vars: BTreeMap<String, CspVar>,
@@ -56,13 +78,13 @@ impl CspStore {
         });
     }
 
-    pub fn add_constraint(&mut self, var1: &str, var2: &str, op: &str) {
+    pub fn add_constraint(&mut self, var1: &str, var2: &str, op: &str) -> Result<(), CspError> {
         self.constraints.push(CspConstraint {
             var1: var1.to_string(),
             var2: var2.to_string(),
             op: op.to_string(),
         });
-        self.propagate();
+        self.propagate().map(|_| ())
     }
 
     fn neighbors(&self, x: &str) -> Vec<String> {
@@ -101,7 +123,7 @@ impl CspStore {
         }
     }
 
-    fn revise(&mut self, x: &str, y: &str) -> bool {
+    fn revise(&mut self, x: &str, y: &str) -> Result<bool, CspError> {
         let mut revised = false;
         let mut pruned_count = 0;
 
@@ -133,8 +155,16 @@ impl CspStore {
             })
             .unwrap_or_else(|| "!=".to_string());
 
-        let dx = self.domains.get(x).unwrap().clone();
-        let dy = self.domains.get(y).unwrap().clone();
+        let dx = self.domains.get(x).cloned().ok_or_else(|| {
+            CspError::UndeclaredVariable {
+                var: x.to_string(),
+            }
+        })?;
+        let dy = self.domains.get(y).cloned().ok_or_else(|| {
+            CspError::UndeclaredVariable {
+                var: y.to_string(),
+            }
+        })?;
 
         let mut new_dx = Vec::new();
         for vx in &dx {
@@ -166,10 +196,10 @@ impl CspStore {
             });
         }
 
-        revised
+        Ok(revised)
     }
 
-    pub fn propagate(&mut self) -> bool {
+    pub fn propagate(&mut self) -> Result<bool, CspError> {
         let mut queue: VecDeque<(String, String)> = VecDeque::new();
         for c in &self.constraints {
             queue.push_back((c.var1.clone(), c.var2.clone()));
@@ -177,9 +207,9 @@ impl CspStore {
         }
 
         while let Some((x, y)) = queue.pop_front() {
-            if self.revise(&x, &y) {
-                if self.domains.get(&x).unwrap().is_empty() {
-                    return false;
+            if self.revise(&x, &y)? {
+                if self.domains.get(&x).map_or(false, Vec::is_empty) {
+                    return Ok(false);
                 }
                 for z in self.neighbors(&x) {
                     if z != y {
@@ -188,12 +218,14 @@ impl CspStore {
                 }
             }
         }
-        true
+        Ok(true)
     }
 
-    pub fn solve(&mut self) -> Option<BTreeMap<String, String>> {
-        if !self.propagate() {
-            return None;
+    pub fn solve(
+        &mut self,
+    ) -> Result<Option<BTreeMap<String, String>>, CspError> {
+        if !self.propagate()? {
+            return Ok(None);
         }
 
         let mut assignments = BTreeMap::new();
@@ -211,13 +243,13 @@ impl CspStore {
         }
 
         if all_singletons {
-            return Some(assignments);
+            return Ok(Some(assignments));
         }
 
-        if self.backtrack(&mut assignments, &mut unassigned, &self.domains.clone()) {
-            Some(assignments)
+        if self.backtrack(&mut assignments, &mut unassigned, &self.domains.clone())? {
+            Ok(Some(assignments))
         } else {
-            None
+            Ok(None)
         }
     }
 
@@ -250,9 +282,9 @@ impl CspStore {
         assignments: &mut BTreeMap<String, String>,
         unassigned: &mut BTreeSet<String>,
         domains: &BTreeMap<String, Vec<String>>,
-    ) -> bool {
+    ) -> Result<bool, CspError> {
         if unassigned.is_empty() {
-            return true;
+            return Ok(true);
         }
 
         let var = self.select_unassigned_var(unassigned, domains);
@@ -292,9 +324,9 @@ impl CspStore {
                 temp_solver.vars = self.vars.clone();
                 temp_solver.constraints = self.constraints.clone();
 
-                if temp_solver.ac3(&mut new_domains) {
-                    if self.backtrack(assignments, unassigned, &new_domains) {
-                        return true;
+                if temp_solver.ac3(&mut new_domains)? {
+                    if self.backtrack(assignments, unassigned, &new_domains)? {
+                        return Ok(true);
                     }
                 }
 
@@ -304,7 +336,7 @@ impl CspStore {
         }
 
         unassigned.insert(var.clone());
-        false
+        Ok(false)
     }
 }
 
@@ -389,7 +421,12 @@ impl CspSolver {
         }
     }
 
-    fn revise(&mut self, domains: &mut BTreeMap<String, Vec<String>>, x: &str, y: &str) -> bool {
+    fn revise(
+        &mut self,
+        domains: &mut BTreeMap<String, Vec<String>>,
+        x: &str,
+        y: &str,
+    ) -> Result<bool, CspError> {
         let mut revised = false;
         let mut pruned_count = 0;
 
@@ -412,8 +449,16 @@ impl CspSolver {
             })
             .unwrap_or_else(|| "!=".to_string());
 
-        let dx = domains.get(x).unwrap().clone();
-        let dy = domains.get(y).unwrap().clone();
+        let dx = domains.get(x).cloned().ok_or_else(|| {
+            CspError::UndeclaredVariable {
+                var: x.to_string(),
+            }
+        })?;
+        let dy = domains.get(y).cloned().ok_or_else(|| {
+            CspError::UndeclaredVariable {
+                var: y.to_string(),
+            }
+        })?;
 
         let mut new_dx = Vec::new();
         for vx in &dx {
@@ -441,10 +486,13 @@ impl CspSolver {
             });
         }
 
-        revised
+        Ok(revised)
     }
 
-    pub fn ac3(&mut self, domains: &mut BTreeMap<String, Vec<String>>) -> bool {
+    pub fn ac3(
+        &mut self,
+        domains: &mut BTreeMap<String, Vec<String>>,
+    ) -> Result<bool, CspError> {
         let mut queue: VecDeque<(String, String)> = VecDeque::new();
         for c in &self.constraints {
             queue.push_back((c.var1.clone(), c.var2.clone()));
@@ -452,9 +500,9 @@ impl CspSolver {
         }
 
         while let Some((x, y)) = queue.pop_front() {
-            if self.revise(domains, &x, &y) {
-                if domains.get(&x).unwrap().is_empty() {
-                    return false; // Domain wipeout
+            if self.revise(domains, &x, &y)? {
+                if domains.get(&x).map_or(false, Vec::is_empty) {
+                    return Ok(false); // Domain wipeout
                 }
                 for z in self.neighbors(&x) {
                     if z != y {
@@ -463,7 +511,7 @@ impl CspSolver {
                 }
             }
         }
-        true
+        Ok(true)
     }
 
     fn select_unassigned_var(
@@ -497,9 +545,9 @@ impl CspSolver {
         assignments: &mut BTreeMap<String, String>,
         unassigned: &mut BTreeSet<String>,
         domains: &BTreeMap<String, Vec<String>>,
-    ) -> bool {
+    ) -> Result<bool, CspError> {
         if unassigned.is_empty() {
-            return true;
+            return Ok(true);
         }
 
         let var = self.select_unassigned_var(unassigned, domains);
@@ -541,9 +589,9 @@ impl CspSolver {
                 let mut new_domains = domains.clone();
                 new_domains.insert(var.clone(), vec![val.clone()]);
 
-                if self.ac3(&mut new_domains) {
-                    if self.backtrack(assignments, unassigned, &new_domains) {
-                        return true;
+                if self.ac3(&mut new_domains)? {
+                    if self.backtrack(assignments, unassigned, &new_domains)? {
+                        return Ok(true);
                     }
                 }
 
@@ -553,10 +601,10 @@ impl CspSolver {
         }
 
         unassigned.insert(var.clone());
-        false
+        Ok(false)
     }
 
-    pub fn solve(&mut self) -> Option<BTreeMap<String, String>> {
+    pub fn solve(&mut self) -> Result<Option<BTreeMap<String, String>>, CspError> {
         self.trace.push(TraceEvent::Init {
             vars: self.vars.len(),
             constraints: self.constraints.len(),
@@ -568,20 +616,20 @@ impl CspSolver {
             .map(|(k, v)| (k.clone(), v.domain.clone()))
             .collect();
 
-        if !self.ac3(&mut domains) {
+        if !self.ac3(&mut domains)? {
             self.trace.push(TraceEvent::Verdict { satisfiable: false });
-            return None;
+            return Ok(None);
         }
 
         let mut assignments = BTreeMap::new();
         let mut unassigned: BTreeSet<String> = self.vars.keys().cloned().collect();
 
-        if self.backtrack(&mut assignments, &mut unassigned, &domains) {
+        if self.backtrack(&mut assignments, &mut unassigned, &domains)? {
             self.trace.push(TraceEvent::Verdict { satisfiable: true });
-            Some(assignments)
+            Ok(Some(assignments))
         } else {
             self.trace.push(TraceEvent::Verdict { satisfiable: false });
-            None
+            Ok(None)
         }
     }
 }

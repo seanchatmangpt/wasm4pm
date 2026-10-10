@@ -3,10 +3,19 @@
 //! Rank-1 (mathematical theorem): Incremental constraint store with pure
 //! propagation reaching fixed-point.
 
-use crate::breeds::support::csp::{CspStore, TraceEvent};
+use crate::breeds::support::csp::{CspError, CspStore, TraceEvent};
 use crate::breeds::{
     BreedError, BreedId, BreedInput, BreedOutput, CognitionBreed, Fact, TraceStep,
 };
+
+impl From<CspError> for BreedError {
+    fn from(e: CspError) -> Self {
+        BreedError {
+            breed: BreedId::Clp,
+            message: e.to_string(),
+        }
+    }
+}
 
 /// Constraint Logic Programming breed
 pub struct Clp;
@@ -83,7 +92,7 @@ impl Clp {
                         if let Some((rhs_var, konst)) = rest.split_once(sep) {
                             if konst.parse::<i64>().is_ok() {
                                 let op = format!("={}{}", sep, konst);
-                                store.add_constraint(lhs, rhs_var, &op);
+                                store.add_constraint(lhs, rhs_var, &op)?;
                                 return Ok(());
                             }
                         }
@@ -122,7 +131,7 @@ impl Clp {
     ) -> Result<(), BreedError> {
         let lhs = self.resolve_operand(store, lhs);
         let rhs = self.resolve_operand(store, rhs);
-        store.add_constraint(&lhs, &rhs, op);
+        store.add_constraint(&lhs, &rhs, op)?;
         Ok(())
     }
 
@@ -181,7 +190,10 @@ impl CognitionBreed for Clp {
             }
         }
 
-        let solution = store.solve();
+        let solution = store.solve().map_err(|e| BreedError {
+            breed: self.id(),
+            message: e.to_string(),
+        })?;
 
         let mut trace = Vec::new();
         for (i, event) in store.trace.iter().enumerate() {
