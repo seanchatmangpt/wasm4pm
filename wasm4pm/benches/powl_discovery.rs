@@ -89,8 +89,8 @@ fn real_datasets() -> Vec<Dataset> {
         load_dataset(
             "bpi2020",
             &[
-                "bench_data/bpi2020_travel.xes",
-                "../../bench_data/bpi2020_travel.xes",
+                "bench_data/bpi2020_domestic_declarations.xes",
+                "../../bench_data/bpi2020_domestic_declarations.xes",
             ],
             // Cap the large travel-permit log so a measured iteration stays bounded.
             2_000,

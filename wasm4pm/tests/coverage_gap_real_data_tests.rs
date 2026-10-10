@@ -193,8 +193,8 @@ fn optimized_dfg_roadtraffic_reduces_noise() {
 fn optimized_dfg_bpi2020_large_scale_non_degenerate() {
     let log = require_log!(
         &[
-            "bench_data/bpi2020_travel.xes",
-            "~/chatmangpt/wasm4pm/bench_data/bpi2020_travel.xes"
+            "bench_data/bpi2020_domestic_declarations.xes",
+            "~/chatmangpt/wasm4pm/bench_data/bpi2020_domestic_declarations.xes"
         ],
         "bpi2020 for optimized_dfg"
     );

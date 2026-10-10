@@ -139,8 +139,8 @@ fn real_datasets() -> Vec<Dataset> {
     if !helpers::is_fast_mode() {
         sets.push(load_dataset(
             &[
-                "bench_data/bpi2020_travel.xes",
-                "../bench_data/bpi2020_travel.xes",
+                "bench_data/bpi2020_domestic_declarations.xes",
+                "../bench_data/bpi2020_domestic_declarations.xes",
             ],
             "bpi2020",
             2_000, // cap: bpi2020 has 7K traces; 2K keeps DFG bench under a few s

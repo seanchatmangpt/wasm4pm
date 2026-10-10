@@ -265,8 +265,8 @@ fn western_electric_rules_on_sepsis_returns_valid_causes() {
 fn western_electric_rules_on_bpi2020_chart_data_is_valid() {
     let log = require_log!(
         &[
-            "bench_data/bpi2020_travel.xes",
-            "../../bench_data/bpi2020_travel.xes"
+            "bench_data/bpi2020_domestic_declarations.xes",
+            "../../bench_data/bpi2020_domestic_declarations.xes"
         ],
         "bpi2020"
     );
@@ -736,8 +736,8 @@ fn full_autonomic_loop_on_sepsis_completes_without_panic() {
 fn full_autonomic_loop_on_bpi2020_completes_without_panic() {
     let log = require_log!(
         &[
-            "bench_data/bpi2020_travel.xes",
-            "../../bench_data/bpi2020_travel.xes"
+            "bench_data/bpi2020_domestic_declarations.xes",
+            "../../bench_data/bpi2020_domestic_declarations.xes"
         ],
         "bpi2020"
     );

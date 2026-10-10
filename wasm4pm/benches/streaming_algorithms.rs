@@ -6,7 +6,7 @@
 /// loaded from `bench_data/`:
 ///   - sepsis.xes            — ICU patient flow (small)
 ///   - roadtraffic100traces.xes — road-traffic fines (medium)
-///   - bpi2020_travel.xes    — travel permits (large, included only in BENCH_FULL)
+///   - bpi2020_domestic_declarations.xes    — travel permits (large, included only in BENCH_FULL)
 ///
 /// Each dataset is parsed once, stored in the global state, and the resulting
 /// handle is reused across iterations. Throughput is reported in Elements
@@ -37,7 +37,7 @@ fn load_datasets() -> Vec<Dataset> {
         ("roadtraffic", "bench_data/roadtraffic100traces.xes"),
     ];
     if !is_fast_mode() {
-        specs.push(("bpi2020_travel", "bench_data/bpi2020_travel.xes"));
+        specs.push(("bpi2020_domestic_declarations", "bench_data/bpi2020_domestic_declarations.xes"));
     }
 
     let mut out = Vec::new();

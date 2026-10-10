@@ -121,8 +121,8 @@ const ROADTRAFFIC: &[&str] = &[
 ];
 
 const BPI2020: &[&str] = &[
-    "bench_data/bpi2020_travel.xes",
-    "../bench_data/bpi2020_travel.xes",
+    "bench_data/bpi2020_domestic_declarations.xes",
+    "../bench_data/bpi2020_domestic_declarations.xes",
 ];
 
 macro_rules! require_log {

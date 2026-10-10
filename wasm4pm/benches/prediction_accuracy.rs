@@ -114,7 +114,7 @@ fn load_real_log(max_traces: usize) -> EventLog {
         "bench_data/roadtraffic100traces.xes",
         "data/Sepsis Cases - Event Log.xes",
         "data/RepairExample.xes",
-        "bench_data/bpi2020_travel.xes",
+        "bench_data/bpi2020_domestic_declarations.xes",
     ];
     for path in candidates {
         if let Ok(mut log) = load_xes_log(path) {

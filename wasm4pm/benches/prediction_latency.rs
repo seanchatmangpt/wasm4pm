@@ -64,8 +64,8 @@ fn real_logs() -> Vec<RealLog> {
         if let Some(ds) = load_real_log(
             "bpi2020",
             &[
-                "bench_data/bpi2020_travel.xes",
-                "../bench_data/bpi2020_travel.xes",
+                "bench_data/bpi2020_domestic_declarations.xes",
+                "../bench_data/bpi2020_domestic_declarations.xes",
             ],
         ) {
             sets.push(ds);

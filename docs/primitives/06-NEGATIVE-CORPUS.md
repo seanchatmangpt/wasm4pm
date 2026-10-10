@@ -43,7 +43,7 @@ published.
 ```
 fixtures/models/               # PNML and OCEL model fixtures (5 models)
 fixtures/real/                 # Real-data acceptance fixtures (trace-conform-*)
-bench_data/                    # Real XES logs: bpi2020_travel.xes, sepsis.xes (stub),
+bench_data/                    # Real XES logs: bpi2020_domestic_declarations.xes, sepsis.xes (stub),
                                # roadtraffic100traces.xes, ocel20_example.jsonocel
 ```
 

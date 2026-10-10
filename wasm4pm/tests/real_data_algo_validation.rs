@@ -148,9 +148,9 @@ const RECEIPT: &[&str] = &[
 ];
 
 const BPI2020: &[&str] = &[
-    "bench_data/bpi2020_travel.xes",
-    "../bench_data/bpi2020_travel.xes",
-    "/Users/sac/chatmangpt/wasm4pm/bench_data/bpi2020_travel.xes",
+    "bench_data/bpi2020_domestic_declarations.xes",
+    "../bench_data/bpi2020_domestic_declarations.xes",
+    "/Users/sac/chatmangpt/wasm4pm/bench_data/bpi2020_domestic_declarations.xes",
 ];
 
 // ---------------------------------------------------------------------------

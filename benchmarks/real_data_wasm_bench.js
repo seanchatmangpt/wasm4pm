@@ -4,7 +4,7 @@
  *
  * Benchmarks ~15 algorithms that require the WASM runtime via Node.js.
  * Each algorithm is called via the compiled wasm4pm WASM module against
- * real event logs: sepsis.xes, bpi2020_travel.xes, roadtraffic100traces.xes.
+ * real event logs: sepsis.xes, bpi2020_domestic_declarations.xes, roadtraffic100traces.xes.
  *
  * Excluded (Tier-3 — stateful / model-input only):
  *   - generalization, align_etconformance_precision, petri_net_playout,
@@ -34,7 +34,7 @@ const parse = r => (typeof r === 'string' ? JSON.parse(r) : r);
 // ─── Dataset loader ───────────────────────────────────────────────────────────
 const XES_CANDIDATES = [
   { label: 'sepsis',      path: path.resolve(__dirname, '../bench_data/sepsis.xes') },
-  { label: 'bpi2020',     path: path.resolve(__dirname, '../bench_data/bpi2020_travel.xes') },
+  { label: 'bpi2020',     path: path.resolve(__dirname, '../bench_data/bpi2020_domestic_declarations.xes') },
   { label: 'roadtraffic', path: path.resolve(__dirname, '../bench_data/roadtraffic100traces.xes') },
 ];
 

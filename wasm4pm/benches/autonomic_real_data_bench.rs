@@ -16,7 +16,7 @@
 //!
 //! Datasets (real files with synthetic fallback if absent):
 //!   bench_data/sepsis.xes         — 1,050 cases, ~15K events (ICU patient flow)
-//!   bench_data/bpi2020_travel.xes — 7,065 cases, ~87K events (travel permits)
+//!   bench_data/bpi2020_domestic_declarations.xes — 7,065 cases, ~87K events (travel permits)
 //!   ~/chatmangpt/pm4py/tests/input_data/roadtraffic100traces.xes — 100 cases
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -371,8 +371,8 @@ fn real_datasets() -> Vec<AutonomicDataset> {
         ),
         load_dataset(
             &[
-                "bench_data/bpi2020_travel.xes",
-                "../../bench_data/bpi2020_travel.xes",
+                "bench_data/bpi2020_domestic_declarations.xes",
+                "../../bench_data/bpi2020_domestic_declarations.xes",
             ],
             "bpi2020",
         ),
