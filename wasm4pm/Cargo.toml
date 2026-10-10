@@ -116,10 +116,6 @@ name = "analytics"
 harness = false
 
 [[bench]]
-name = "conformance"
-harness = false
-
-[[bench]]
 name = "conformance_bench"
 harness = false
 
