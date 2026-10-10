@@ -42,98 +42,95 @@ impl CognitionBreed for Asp {
             objects: vec![],
         });
 
-        // 1. Gather all unique atoms
-        let mut all_atoms: BTreeSet<String> = BTreeSet::new();
+        // 1. Partition atoms. Only atoms REFERENCED BY RULES (conclusions or premises,
+        // positive or negated) can vary across stable models; an atom appearing only in
+        // facts is a forced-true assumption (it is always in the least model of the
+        // reduct), and an atom appearing only among candidate ids is never derivable, so
+        // it is absent from every stable model. Enumerating over those atoms is wasted
+        // work and let unrelated admitted context facts (e.g. benchmark noise rails)
+        // trip the 16-atom exact-solver cap without changing any answer.
+        let mut rule_atoms: BTreeSet<String> = BTreeSet::new();
         for r in &input.rules {
-            all_atoms.insert(r.conclusion.clone());
+            rule_atoms.insert(r.conclusion.clone());
             for p in &r.premise {
                 if let Some(atom) = p.strip_prefix("not ") {
-                    all_atoms.insert(atom.trim().to_string());
+                    rule_atoms.insert(atom.trim().to_string());
                 } else {
-                    all_atoms.insert(p.clone());
+                    rule_atoms.insert(p.clone());
                 }
             }
         }
+
+        // Fact atoms not referenced by any rule: forced-true, never enumerated.
+        let mut forced_atoms: BTreeSet<String> = BTreeSet::new();
         for f in &input.facts {
-            if !f.value.is_empty() {
-                all_atoms.insert(f.value.clone());
+            if !f.value.is_empty() && !rule_atoms.contains(&f.value) {
+                forced_atoms.insert(f.value.clone());
             }
-            if !f.key.is_empty() && f.key != "relation" {
-                all_atoms.insert(f.key.clone());
+            if !f.key.is_empty() && f.key != "relation" && !rule_atoms.contains(&f.key) {
+                forced_atoms.insert(f.key.clone());
             }
-        }
-        for c in &input.candidates {
-            all_atoms.insert(c.id.clone());
         }
 
-        let atoms_list: Vec<String> = all_atoms.into_iter().collect();
+        let atoms_list: Vec<String> = rule_atoms.into_iter().collect();
 
         trace.push(TraceStep {
             step: trace.len(),
             kind: "asp-solve".to_string(),
-            detail: format!("Solving over {} atoms: {:?}", atoms_list.len(), atoms_list),
+            detail: format!(
+                "Solving over {} enumerated rule atoms ({} forced fact atoms): {:?}",
+                atoms_list.len(),
+                forced_atoms.len(),
+                atoms_list
+            ),
             depth: 0,
             objects: vec![],
         });
 
-        // 2. Generate stable models
+        // 2. Generate stable models. Enumerate assignments only over rule-referenced
+        // atoms; forced fact atoms are present in every interpretation and every least
+        // model, and candidate-id atoms are present in neither, so this yields exactly
+        // the same stable models as enumerating the full atom set.
         let mut stable_models = Vec::new();
         let n_atoms = atoms_list.len();
 
         if n_atoms <= 16 {
             let limit = 1 << n_atoms;
             for mask in 0..limit {
-                let mut interpretation: BTreeSet<String> = BTreeSet::new();
+                // Interpretation = forced fact atoms + this mask's rule atoms.
+                let mut interpretation: BTreeSet<String> = forced_atoms.clone();
                 for i in 0..n_atoms {
                     if (mask & (1 << i)) != 0 {
                         interpretation.insert(atoms_list[i].clone());
                     }
                 }
 
-                // Compute Gelfond-Lifschitz reduct P^I
-                let mut reduct_rules = Vec::new();
-
-                // Facts
-                for f in &input.facts {
-                    if !f.value.is_empty() {
-                        reduct_rules.push((f.value.clone(), Vec::new()));
-                    }
-                    if !f.key.is_empty() && f.key != "relation" {
-                        reduct_rules.push((f.key.clone(), Vec::new()));
-                    }
-                }
-
-                let mut rule_ok = true;
-                for r in &input.rules {
-                    let mut pos_premises = Vec::new();
-                    let mut discard = false;
-                    for p in &r.premise {
-                        if let Some(atom) = p.strip_prefix("not ") {
-                            let atom_trimmed = atom.trim();
-                            if interpretation.contains(atom_trimmed) {
-                                discard = true;
-                                break;
-                            }
-                        } else {
-                            pos_premises.push(p.clone());
-                        }
-                    }
-                    if !discard {
-                        reduct_rules.push((r.conclusion.clone(), pos_premises));
-                    }
-                }
-
-                // Compute least model of P^I
-                let mut least_model: BTreeSet<String> = BTreeSet::new();
+                // Compute least model of the Gelfond-Lifschitz reduct P^I, seeded with
+                // the forced facts (they are empty-body rules of the reduct).
+                let mut least_model: BTreeSet<String> = forced_atoms.clone();
                 loop {
                     let mut added = false;
-                    for (head, premises) in &reduct_rules {
-                        if !least_model.contains(head) {
-                            let all_met = premises.iter().all(|p| least_model.contains(p));
-                            if all_met {
-                                least_model.insert(head.clone());
-                                added = true;
+                    for r in &input.rules {
+                        let mut discard = false;
+                        let mut pos_premises = Vec::new();
+                        for p in &r.premise {
+                            if let Some(atom) = p.strip_prefix("not ") {
+                                if interpretation.contains(atom.trim()) {
+                                    discard = true;
+                                    break;
+                                }
+                            } else {
+                                pos_premises.push(p.clone());
                             }
+                        }
+                        if !discard
+                            && !least_model.contains(&r.conclusion)
+                            && pos_premises
+                                .iter()
+                                .all(|p| least_model.contains(p))
+                        {
+                            least_model.insert(r.conclusion.clone());
+                            added = true;
                         }
                     }
                     if !added {

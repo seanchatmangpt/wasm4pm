@@ -45,7 +45,10 @@ function solve(input):
 - `inference_trace`: trace steps recording `"asp-load"`, `"asp-solve"`, and `"asp-model"`.
 
 ## Complexity
-- Time: Exponential $O(2^A \cdot R)$ in the number of unique atoms $A$ (max 16) and rules $R$.
+- Time: Exponential $O(2^A \cdot R)$ in the number of rule-referenced atoms $A$ (max 16)
+  and rules $R$. Atoms appearing only in facts are forced-true assumptions (always in the
+  least model) and are not enumerated; candidate ids are never derivable and never appear
+  in a stable model.
 - Space: $O(A + R)$ to store interpretations and reduct rules.
 
 ## Generalization examples
@@ -54,4 +57,6 @@ function solve(input):
 
 ## Adversarial coverage
 - Precondition rejects if rules and facts are both empty.
-- Limit of 16 atoms is enforced to prevent state explosion; more than 16 atoms returns a BreedError.
+- Limit of 16 rule-referenced atoms is enforced to prevent state explosion; more than 16
+  returns a BreedError. Fact-only atoms (unreferenced by any rule) do not count toward
+  the cap and do not change any stable model.
