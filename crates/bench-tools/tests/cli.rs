@@ -130,6 +130,7 @@ fn regress_flags_a_real_regression_and_passes_noise() {
 
     // Baseline median 1000, CI upper 1010. Current CI lower 1290 > 1010 → regression.
     let base = serde_json::json!({
+        "receipt_schema": "Wasm4pmBenchmarkReceipt.v1",
         "benchmarks": [{"bench": "grp/alpha", "median_ns": 1000.0,
                         "ci_lower_ns": 990.0, "ci_upper_ns": 1010.0}]
     });
@@ -152,6 +153,7 @@ fn regress_flags_a_real_regression_and_passes_noise() {
 
     // Now make the baseline CIs overlap the current measurement → no regression.
     let base_overlap = serde_json::json!({
+        "receipt_schema": "Wasm4pmBenchmarkReceipt.v1",
         "benchmarks": [{"bench": "grp/alpha", "median_ns": 1000.0,
                         "ci_lower_ns": 990.0, "ci_upper_ns": 1400.0}]
     });
@@ -173,6 +175,88 @@ fn regress_flags_a_real_regression_and_passes_noise() {
         out.status.success(),
         "overlapping CIs → not a regression (exit 0)"
     );
+}
+
+#[test]
+fn regress_rejects_determinism_suite_baseline() {
+    let dir = scratch("regress-wrongschema");
+    let crit = dir.join("criterion");
+    write_estimate(&crit, "grp/alpha", 1300.0, 1290.0, 1310.0);
+    // The exact shape of the misfiled .wasm4pm/benchmarks/regression-*.json files.
+    let baseline = dir.join("baseline.json");
+    let det = serde_json::json!({
+        "schema_version": "1.0",
+        "timestamp_unix": 1786130575,
+        "total_vectors": 25,
+        "overall_status": "PASS",
+        "vectors": [{"id": "guard-01", "pass": true}],
+    });
+    fs::write(&baseline, serde_json::to_string_pretty(&det).unwrap()).unwrap();
+    let out = run(&[
+        "regress",
+        "--criterion-dir",
+        crit.to_str().unwrap(),
+        "--baseline",
+        baseline.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "determinism-suite JSON as baseline → exit 1, not a vacuous pass"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("UNUSABLE BASELINE"), "stderr: {err}");
+}
+
+#[test]
+fn regress_rejects_zero_overlap_baseline() {
+    let dir = scratch("regress-nooverlap");
+    let crit = dir.join("criterion");
+    write_estimate(&crit, "grp/alpha", 1300.0, 1290.0, 1310.0);
+    let baseline = dir.join("baseline.json");
+    // Valid receipt schema, but no bench id in common with the current run.
+    let base = serde_json::json!({
+        "receipt_schema": "Wasm4pmBenchmarkReceipt.v1",
+        "benchmarks": [{"bench": "other/entirely", "median_ns": 1000.0}]
+    });
+    fs::write(&baseline, serde_json::to_string_pretty(&base).unwrap()).unwrap();
+    let out = run(&[
+        "regress",
+        "--criterion-dir",
+        crit.to_str().unwrap(),
+        "--baseline",
+        baseline.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1), "0 benches compared → exit 1");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("UNUSABLE BASELINE"), "stderr: {err}");
+}
+
+#[test]
+fn budget_without_anchor_exits_three() {
+    let dir = scratch("budget-noanchor");
+    let crit = dir.join("criterion");
+    write_estimate(&crit, "grp/alpha", 1000.0, 990.0, 1010.0);
+    let budgets = dir.join("budgets.json");
+    fs::write(
+        &budgets,
+        serde_json::json!({"default_ratio": 15.0, "overrides": {}}).to_string(),
+    )
+    .unwrap();
+    let out = run(&[
+        "budget",
+        "--criterion-dir",
+        crit.to_str().unwrap(),
+        "--budgets",
+        budgets.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "no calibration anchor → exit 3 (skip), not a silent pass"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("SKIPPED"), "stderr: {err}");
 }
 
 #[test]

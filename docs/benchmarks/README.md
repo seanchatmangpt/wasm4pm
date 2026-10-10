@@ -5,7 +5,9 @@
 The `bench-tools` crate (`crates/bench-tools`) sits on top of Criterion's output
 (`target/criterion/`). It is `cargo`-native — no Python runtime — and the
 receipt uses the same BLAKE3 algorithm as the repository's execution receipts.
-None of its subcommands edit bench source.
+None of its subcommands edit bench source. For the full inventory of every
+benchmark surface in the repository (runners, Criterion targets, datasets,
+gaps), see [`docs/reference/benchmarks.md`](../reference/benchmarks.md).
 
 ```bash
 cargo run -p bench-tools -- <report|regress|receipt> [flags]
@@ -86,8 +88,10 @@ just bench-verify                                    # verify the committed base
 cargo run -p bench-tools -- verify --receipt <file>  # strict: fails on a dirty-tree receipt
 ```
 
-CI runs `receipt` → `verify` → `regress` so every benchmark run is provenance-
-stamped and tamper-evident before the regression gate reads the baseline.
+CI (`.github/workflows/benchmark-last24h.yml`) currently runs `receipt` →
+`verify` only, so every benchmark run is provenance-stamped and tamper-evident.
+The regression gate (`regress`) is **local-only until wired into CI** — until
+then `just bench-regress` is the way to run it by hand.
 
 The regression gate (§1) only flags a regression when the median crosses the
 threshold **and** the current 95% CI does not overlap the baseline's — a far

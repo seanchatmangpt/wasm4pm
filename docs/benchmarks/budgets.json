@@ -1,5 +1,5 @@
 {
-  "_doc": "Performance budgets as code \u2014 machine-independent latency SLOs. A budget is the maximum allowed ratio of a benchmark's median to the calibration anchor's median (calibration/anchor). These are EVIDENCE-CALIBRATED from a full breed_latency run on 2026-06-21 (calibration anchor ~17.8\u00b5s on Apple M-series). Budget = ceil(measured_ratio \u00d7 1.5) rounded to nearest 0.5 (2\u00d7 headroom for outliers >20x). Tighten as longer, less noisy runs accumulate.",
+  "_doc": "Performance budgets as code — machine-independent latency SLOs. A budget is the maximum allowed ratio of a benchmark's median to the calibration anchor's median (calibration/anchor). These are EVIDENCE-CALIBRATED from a full breed_latency run on 2026-06-21 (calibration anchor ~17.8µs on Apple M-series). Budget = ceil(measured_ratio × 1.5) rounded to nearest 0.5 (2× headroom for outliers >20x). Tighten as longer, less noisy runs accumulate. `default_ratio_scope` (breed_latency) restricts where default_ratio applies: benches outside the scope with no explicit override are skipped, not defaulted — default_ratio was calibrated for breed_latency only.",
   "default_ratio": 15.0,
   "overrides": {
     "breed_latency/rl_symbolic": 128.0,
@@ -58,5 +58,6 @@
     "breed_latency/mycin": 1.0,
     "breed_latency/soar": 1.0,
     "breed_latency/triz": 1.0
-  }
+  },
+  "default_ratio_scope": "breed_latency"
 }

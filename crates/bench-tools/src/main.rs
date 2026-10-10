@@ -24,7 +24,8 @@
 //! unit-tested: a gate that can't fail proves nothing.
 //!
 //! Exit codes: 0 ok · 1 nothing to measure / regression / tamper / attestation
-//! failure · 2 bad arguments.
+//! failure / unusable baseline · 2 bad arguments · 3 budget skipped (no
+//! calibration anchor — CI can distinguish skip from pass).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -243,15 +244,30 @@ fn is_calibration_id(bench: &str) -> bool {
 }
 
 /// Resolve a benchmark's budget (max allowed median/calibration ratio). The most
-/// specific matching override wins (longest matching key), else the default. Pure
-/// so the precedence rule can be unit-tested.
-fn budget_for(bench: &str, default_ratio: f64, overrides: &BTreeMap<String, f64>) -> f64 {
+/// specific matching override wins (longest matching key). If no override
+/// matches, `default_ratio` applies ONLY when the bench id falls in
+/// `default_ratio_scope` (default "breed_latency" — the family the default was
+/// calibrated against); benches outside the scope with no explicit override are
+/// NOT budgeted (returns None) rather than mass-breached. Pure so the precedence
+/// and scoping rules can be unit-tested.
+fn budget_for_scoped(
+    bench: &str,
+    default_ratio: f64,
+    overrides: &BTreeMap<String, f64>,
+    scope: &str,
+) -> Option<f64> {
     overrides
         .iter()
         .filter(|(k, _)| bench.contains(k.as_str()))
         .max_by_key(|(k, _)| k.len())
         .map(|(_, &v)| v)
-        .unwrap_or(default_ratio)
+        .or_else(|| {
+            if !scope.is_empty() && bench.contains(scope) {
+                Some(default_ratio)
+            } else {
+                None
+            }
+        })
 }
 
 /// Count breaks in a receipt-chain ledger: each entry's `previous_receipt_hash`
@@ -319,6 +335,32 @@ fn git_field(args: &[&str]) -> Option<String> {
     let mut a = vec!["-C", root.to_str()?];
     a.extend_from_slice(args);
     run("git", &a)
+}
+
+// --------------------------------------------------------------------------- schema guard
+/// Validate that `v` is a bench-tools benchmark receipt (the schema `cmd_receipt`
+/// itself writes) rather than some other JSON that happens to be lying in
+/// `.wasm4pm/benchmarks/` — e.g. the determinism-suite reports (`schema_version`,
+/// `overall_status`, per-vector results) misfiled there, which have no
+/// `receipt_schema`, no BLAKE3 `receipt_hash`, and no per-bench medians. Pure so
+/// the rejection rule is unit-testable.
+fn validate_receipt_schema(v: &Value) -> Result<(), String> {
+    let schema = v.get("receipt_schema").and_then(Value::as_str);
+    if schema != Some(RECEIPT_SCHEMA) {
+        return Err(format!(
+            "expected receipt_schema {RECEIPT_SCHEMA:?}, found {} — not a bench-tools receipt \
+             (determinism-suite reports carry `schema_version`/`overall_status` instead)",
+            schema
+                .map(|s| format!("{s:?}"))
+                .unwrap_or_else(|| "no receipt_schema field".to_string())
+        ));
+    }
+    let benches = v.get("benchmarks").and_then(Value::as_array);
+    match benches {
+        Some(a) if !a.is_empty() => Ok(()),
+        Some(_) => Err("benchmarks array is present but empty".to_string()),
+        None => Err("no `benchmarks` array (required per-bench medians)".to_string()),
+    }
 }
 
 // --------------------------------------------------------------------------- estimates → json
@@ -425,6 +467,17 @@ fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64) -> i32
             return 1;
         }
     };
+    // D4: reject wrong-schema baselines outright. A determinism-suite report
+    // (or any non-receipt JSON) previously parsed to an EMPTY bench map and
+    // produced a vacuous "compared 0/24, exit 0" pass.
+    if let Err(reason) = validate_receipt_schema(&base_json) {
+        eprintln!(
+            "UNUSABLE BASELINE: {} — {reason}. \
+             Run `bench-tools receipt` (or `just bench-bootstrap`) to write a real baseline.",
+            baseline.display()
+        );
+        return 1;
+    }
     // Baseline keyed by bench id → (median, ci_lower, ci_upper). Carrying the
     // confidence interval lets the gate distinguish a real shift from noise.
     let base: BTreeMap<String, (f64, Option<f64>, Option<f64>)> = base_json
@@ -476,6 +529,16 @@ fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64) -> i32
         }
     }
 
+    if compared == 0 {
+        // D4: the baseline matches none of the current benches — a vacuous pass.
+        eprintln!(
+            "UNUSABLE BASELINE: {} benches measured but 0 overlap the baseline's {} entries \
+             (wrong schema or no common bench ids) — refusing to pass vacuously",
+            current.len(),
+            base.len()
+        );
+        return 1;
+    }
     println!(
         "regress: compared {compared}/{} benches against baseline \
          (threshold {threshold_pct:.1}%, 95% CI non-overlap required{})",
@@ -510,14 +573,30 @@ fn cmd_receipt(criterion_dir: &Path, write_baseline: bool, out: Option<&Path>, e
     }
 
     let previous_hash = if write_baseline {
-        fs::read_to_string(baseline_path())
+        let bp = baseline_path();
+        match fs::read_to_string(&bp)
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| {
-                v.get("receipt_hash")
+        {
+            // Existing baseline must be a real receipt — chaining a new receipt
+            // onto a wrong-schema file (e.g. a determinism-suite report) would
+            // silently launder it into the provenance chain.
+            Some(v) => match validate_receipt_schema(&v) {
+                Ok(()) => v
+                    .get("receipt_hash")
                     .and_then(Value::as_str)
-                    .map(str::to_string)
-            })
+                    .map(str::to_string),
+                Err(reason) => {
+                    eprintln!(
+                        "existing baseline {} is not a valid receipt ({reason}) — \
+                         remove or replace it before writing a new one",
+                        bp.display()
+                    );
+                    return 1;
+                }
+            },
+            None => None,
+        }
     } else {
         None
     };
@@ -720,11 +799,33 @@ fn cmd_ledger(bench_filter: Option<&str>) -> i32 {
             return 1;
         }
     };
-    let entries: Vec<Value> = text
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
+    let mut entries: Vec<Value> = Vec::new();
+    let mut rejected = Vec::new();
+    for (i, l) in text.lines().enumerate() {
+        if l.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Value>(l) {
+            Ok(v) if v.get("receipt_hash").and_then(Value::as_str).is_some() => {
+                entries.push(v)
+            }
+            Ok(_) => rejected.push(format!(
+                "line {}: valid JSON but no receipt_hash (not a ledger entry)",
+                i + 1
+            )),
+            Err(e) => rejected.push(format!("line {}: unparseable ({e})", i + 1)),
+        }
+    }
+    if !rejected.is_empty() {
+        eprintln!(
+            "ledger {} rejected {} non-entry line(s):",
+            lp.display(),
+            rejected.len()
+        );
+        for r in &rejected {
+            eprintln!("  {r}");
+        }
+    }
     if entries.is_empty() {
         eprintln!("ledger {} has no parseable entries", lp.display());
         return 1;
@@ -997,6 +1098,14 @@ fn cmd_budget(criterion_dir: &Path, budgets_file: &Path) -> i32 {
         .get("default_ratio")
         .and_then(Value::as_f64)
         .unwrap_or(f64::INFINITY);
+    // D5: the default ratio was calibrated for the breed_latency family only —
+    // applying it to every bench (wasm4pm crate benches, calibration, etc.)
+    // mass-breached unrelated suites. `default_ratio_scope` names the bench-id
+    // substring the default applies to; other benches need explicit overrides.
+    let scope = cfg
+        .get("default_ratio_scope")
+        .and_then(Value::as_str)
+        .unwrap_or("breed_latency");
     let overrides: BTreeMap<String, f64> = cfg
         .get("overrides")
         .and_then(Value::as_object)
@@ -1008,35 +1117,42 @@ fn cmd_budget(criterion_dir: &Path, budgets_file: &Path) -> i32 {
         .unwrap_or_default();
 
     // Budgets are ratios against the calibration anchor — without it they cannot
-    // be enforced machine-independently, so report and pass rather than block.
+    // be enforced machine-independently. D5: this skip is now LOUD (stderr) and
+    // carries a distinct exit code (3) so CI can distinguish skip from pass.
     let calibration = rows
         .iter()
         .find(|r| is_calibration_id(&r.bench))
         .map(|r| r.median_ns);
     let Some(cal) = calibration.filter(|&c| c > 0.0) else {
-        println!(
-            "budget: no calibration anchor in {} — run the `calibration/anchor` bench to enforce ratio budgets (skipping)",
+        eprintln!(
+            "budget: SKIPPED — no calibration anchor in {} \
+             (run the `calibration/anchor` bench to enforce ratio budgets; exit 3)",
             criterion_dir.display()
         );
-        return 0;
+        return 3;
     };
 
     let mut breaches = Vec::new();
     let mut checked = 0;
+    let mut skipped_no_override = 0;
     for r in &rows {
         if is_calibration_id(&r.bench) {
             continue;
         }
+        let Some(budget) = budget_for_scoped(&r.bench, default_ratio, &overrides, scope) else {
+            skipped_no_override += 1;
+            continue;
+        };
         checked += 1;
         let ratio = r.median_ns / cal;
-        let budget = budget_for(&r.bench, default_ratio, &overrides);
         if ratio > budget {
             breaches.push((r.bench.clone(), ratio, budget));
         }
     }
 
     println!(
-        "budget: checked {checked} benches against ratio SLOs (calibration {} ns)",
+        "budget: checked {checked} benches against ratio SLOs in scope `{scope}` \
+         (calibration {} ns; {skipped_no_override} outside scope without override skipped)",
         cal as u64
     );
     if breaches.is_empty() {
@@ -1072,7 +1188,8 @@ fn usage() -> i32 {
          verify   --receipt FILE       --allow-dirty\n\
          ledger   --bench SUBSTR        (chain integrity + per-bench trend)\n\
          attest   --criterion-dir DIR  --out-dir DIR  (correctness × performance)\n\
-         budget   --criterion-dir DIR  --budgets FILE (machine-independent SLOs)"
+         budget   --criterion-dir DIR  --budgets FILE (machine-independent SLOs;
+                  exit 3 = skipped, no calibration anchor)"
     );
     2
 }
@@ -1297,11 +1414,71 @@ mod tests {
         ov.insert("breed_latency".to_string(), 100.0);
         ov.insert("breed_latency/mycin".to_string(), 50.0);
         // Longest matching key wins.
-        assert_eq!(budget_for("breed_latency/mycin", 1000.0, &ov), 50.0);
+        assert_eq!(
+            budget_for_scoped("breed_latency/mycin", 1000.0, &ov, "breed_latency"),
+            Some(50.0)
+        );
         // Shorter prefix match for a different breed.
-        assert_eq!(budget_for("breed_latency/soar", 1000.0, &ov), 100.0);
-        // No match → default.
-        assert_eq!(budget_for("other/thing", 1000.0, &ov), 1000.0);
+        assert_eq!(
+            budget_for_scoped("breed_latency/soar", 1000.0, &ov, "breed_latency"),
+            Some(100.0)
+        );
+        // In scope, no override → default.
+        assert_eq!(
+            budget_for_scoped("breed_latency/unlisted", 1000.0, &BTreeMap::new(), "breed_latency"),
+            Some(1000.0)
+        );
+        // In scope but a partial override key matches → override wins over default.
+        assert_eq!(
+            budget_for_scoped("breed_latency/other", 1000.0, &ov, "breed_latency"),
+            Some(100.0)
+        );
+        // Out of scope, no override → not budgeted (D5).
+        assert_eq!(
+            budget_for_scoped("conformance/parse", 1000.0, &ov, "breed_latency"),
+            None
+        );
+        // Empty scope → default never applies (explicit override still wins).
+        assert_eq!(
+            budget_for_scoped("breed_latency/other", 1000.0, &ov, ""),
+            Some(100.0)
+        );
+        assert_eq!(
+            budget_for_scoped("breed_latency/unlisted", 1000.0, &BTreeMap::new(), ""),
+            None
+        );
+    }
+
+    // ---- schema guard (D4/D6/D7) ----------------------------------------
+    #[test]
+    fn schema_guard_accepts_bench_tools_receipt() {
+        let v = json!({
+            "receipt_schema": RECEIPT_SCHEMA,
+            "receipt_hash": "ab",
+            "benchmarks": [{"bench": "breed_latency/mycin", "median_ns": 1.0}],
+        });
+        assert!(validate_receipt_schema(&v).is_ok());
+    }
+
+    #[test]
+    fn schema_guard_rejects_determinism_suite_report() {
+        // The exact shape found in .wasm4pm/benchmarks/regression-*.json.
+        let v = json!({
+            "schema_version": "1.0",
+            "timestamp_unix": 1786130575,
+            "overall_status": "PASS",
+            "vectors": [{"id": "guard-01", "pass": true}],
+        });
+        assert!(validate_receipt_schema(&v).is_err());
+    }
+
+    #[test]
+    fn schema_guard_rejects_missing_or_empty_benchmarks() {
+        assert!(validate_receipt_schema(&json!({ "receipt_schema": RECEIPT_SCHEMA })).is_err());
+        assert!(validate_receipt_schema(&json!({
+            "receipt_schema": RECEIPT_SCHEMA, "benchmarks": []
+        }))
+        .is_err());
     }
 
     // ---- ledger chain integrity -----------------------------------------
