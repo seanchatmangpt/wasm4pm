@@ -62,3 +62,9 @@ strip = "debuginfo"
 [profile.bench]
 opt-level = 3
 lto = false
+# Bench targets (criterion harness) require unwind, while release (which bench
+# inherits) sets panic="abort". That mismatch makes cargo build two parallel
+# dependency trees in `cargo bench`, and units get mixed across the trees
+# (duplicate serde/serde_core units -> spurious E0277 trait-bound errors in the
+# `wpm` bin). Pin bench to unwind so `cargo bench` builds a single tree.
+panic = "unwind"
