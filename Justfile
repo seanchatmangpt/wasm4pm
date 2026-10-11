@@ -36,6 +36,12 @@ bench-all: bench-bootstrap
     cargo run -q -p bench-tools -- attest
     cargo run -q -p bench-tools -- budget
     cargo run -q -p bench-tools -- report
+    cargo run -q -p bench-tools -- index
+
+# Benchmark inventory: enumerate bench targets via `cargo metadata` into
+# docs/benchmarks/index.json and regenerate the COVERAGE.md inventory table.
+bench-index:
+    cargo run -q -p bench-tools -- index
 
 # Regression gate: compare current Criterion medians against the committed
 # baseline (.wasm4pm/benchmarks/baselines/main-latest.json) and FAIL if any

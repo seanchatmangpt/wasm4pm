@@ -556,3 +556,147 @@ fn usage_on_no_args_exits_two() {
     let out = run(&[]);
     assert_eq!(out.status.code(), Some(2), "no subcommand → usage exit 2");
 }
+
+// --------------------------------------------------------------------------- index
+
+/// Build a synthetic workspace fixture: a crate with two REGISTERED bench
+/// targets (one grounded on bench_data, one synthetic) and one auto-discovered
+/// `benches/helpers.rs` module WITHOUT `fn main` (the exclusion class).
+fn make_index_fixture(dir: &Path, tag: &str) -> PathBuf {
+    let crate_dir = dir.join(format!("fixture-{tag}"));
+    let benches = crate_dir.join("benches");
+    fs::create_dir_all(&benches).unwrap();
+    fs::write(
+        crate_dir.join("Cargo.toml"),
+        "[package]\n\
+         name = \"bench-fixture\"\n\
+         version = \"0.1.0\"\n\
+         edition = \"2021\"\n\n\
+         [[bench]]\n\
+         name = \"alpha\"\n\
+         path = \"benches/alpha.rs\"\n\
+         harness = false\n\n\
+         [[bench]]\n\
+         name = \"beta\"\n\
+         path = \"benches/beta.rs\"\n\
+         harness = false\n",
+    )
+    .unwrap();
+    fs::write(
+        benches.join("alpha.rs"),
+        "fn main() {\n\
+         \x20   // grounded on real data; metric greps hit the literals below\n\
+         \x20   use criterion::{Throughput, black_box};\n\
+         \x20   let _x: Option<&str> = Some(\"bench_data/sepsis.xes\");\n\
+         }\n",
+    )
+    .unwrap();
+    fs::write(
+        benches.join("beta.rs"),
+        "fn main() {\n\
+         \x20   // synthetic latency-only: neither criterion metric appears\n\
+         }\n",
+    )
+    .unwrap();
+    fs::write(
+        benches.join("helpers.rs"),
+        "// shared module with no entry point — cargo auto-discovers it as an empty bench\n",
+    )
+    .unwrap();
+    crate_dir.join("Cargo.toml")
+}
+
+#[test]
+fn index_emits_valid_json_matching_registered_bench_count() {
+    let dir = scratch("index");
+    let manifest = make_index_fixture(&dir, "count");
+    let out_dir = dir.join("out");
+    let out = run(&[
+        "index",
+        "--manifest",
+        manifest.to_str().unwrap(),
+        "--out-dir",
+        out_dir.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "index failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let idx: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("index.json")).unwrap())
+            .expect("index.json is valid JSON");
+    assert_eq!(idx["schema"], "wasm4pm.benchmark-index.v1");
+
+    // Excluded: helpers.rs (auto-discovered, no fn main). Included: alpha, beta.
+    let benches = idx["benches"].as_array().unwrap();
+    assert_eq!(
+        benches.len(),
+        2,
+        "2 registered benches expected (helpers excluded): {benches:?}"
+    );
+    assert_eq!(idx["bench_count"], 2);
+    let names: Vec<&str> = benches
+        .iter()
+        .map(|b| b["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"alpha") && names.contains(&"beta"));
+    assert!(!names.contains(&"helpers"), "module-only bench excluded");
+
+    let alpha = benches.iter().find(|b| b["name"] == "alpha").unwrap();
+    assert_eq!(alpha["registered"], true);
+    // the fixture mentions `criterion::Throughput` / `black_box` literally
+    assert_eq!(alpha["uses_throughput"], true);
+    assert_eq!(alpha["uses_black_box"], true);
+    assert_eq!(alpha["datasets"], serde_json::json!(["bench_data/"]));
+    let beta = benches.iter().find(|b| b["name"] == "beta").unwrap();
+    assert_eq!(beta["datasets"], serde_json::json!([]));
+}
+
+#[test]
+fn index_is_deterministic_across_double_run() {
+    let dir = scratch("index-det");
+    let manifest = make_index_fixture(&dir, "det");
+    let out_dir = dir.join("out");
+    fs::create_dir_all(&out_dir).unwrap();
+    // Pre-seed the coverage doc so the table-regeneration path is exercised.
+    fs::write(
+        out_dir.join("COVERAGE.md"),
+        "<!-- wasm4pm-doc-status: active -->\n\n# Benchmark Coverage\n\n## Per-bench inventory\n\n| Bench | Metric | Real data | Notes |\n|-------|--------|-----------|-------|\n| stale-hand-row | TP | synthetic | hand-written |\n\n## Remaining gaps\n\n1. gap\n",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let out = run(&[
+            "index",
+            "--manifest",
+            manifest.to_str().unwrap(),
+            "--out-dir",
+            out_dir.to_str().unwrap(),
+        ]);
+        assert!(out.status.success());
+    }
+    let idx: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("index.json")).unwrap()).unwrap();
+    // The `benches` array (and its order) must be byte-stable across runs;
+    // `generated_at` is wall-clock and legitimately differs.
+    let benches = serde_json::to_string_pretty(&idx["benches"]).unwrap();
+    assert_eq!(
+        benches,
+        serde_json::to_string_pretty(&serde_json::json!([
+            {"name": "alpha", "crate": "bench-fixture", "registered": true,
+             "path": "benches/alpha.rs", "harness": false,
+             "uses_throughput": true, "uses_black_box": true,
+             "datasets": ["bench_data/"]},
+            {"name": "beta", "crate": "bench-fixture", "registered": true,
+             "path": "benches/beta.rs", "harness": false,
+             "uses_throughput": false, "uses_black_box": false,
+             "datasets": []},
+        ]))
+        .unwrap()
+    );
+    // The COVERAGE.md inventory table is regenerated under its existing heading.
+    let cov = fs::read_to_string(out_dir.join("COVERAGE.md")).unwrap();
+    assert!(cov.contains("## Per-bench inventory"));
+    assert!(cov.contains("GENERATED by `bench-tools index`"));
+}

@@ -4,6 +4,8 @@
 //! `scripts/bench_*.py`):
 //!
 //!   report   — walk Criterion output → docs/benchmarks/REPORT.md + report.csv
+//!   index    — enumerate bench targets via `cargo metadata` → docs/benchmarks/
+//!              index.json + the COVERAGE.md per-bench inventory table
 //!   regress  — gate current medians vs the committed baseline; a regression must
 //!              clear the threshold AND be statistically distinguishable (95% CI
 //!              non-overlap), so noisy benches don't trip false positives
@@ -1417,6 +1419,328 @@ fn cmd_budget(criterion_dir: &Path, budgets_file: &Path) -> i32 {
     1
 }
 
+// --------------------------------------------------------------------------- index
+/// Schema id for the emitted benchmark inventory (`index.json`).
+const INDEX_SCHEMA: &str = "wasm4pm.benchmark-index.v1";
+
+/// Dataset-grounding literals: a bench source mentioning one of these is
+/// grounded on real published data rather than synthetic generated logs.
+const DATASET_LITERALS: [&str; 2] = ["bench_data/", "tests/fixtures/papers/"];
+
+/// Parse the `[[bench]]` sections of a Cargo.toml text and return the explicitly
+/// registered bench target names. Pure so registration detection is testable;
+/// cargo metadata alone cannot distinguish a registered target from cargo's
+/// auto-discovery of a stray `benches/*.rs` (both appear in the target list).
+fn parse_registered_benches(manifest_text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut in_bench = false;
+    for line in manifest_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("[[bench]]") {
+            in_bench = true;
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            in_bench = false;
+            continue;
+        }
+        if !in_bench {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("name") {
+            if let Some(val) = rest.trim_start().strip_prefix('=') {
+                let val = val.trim();
+                if let Some(v) = val.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                    names.push(v.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Metric greps: (uses Throughput, uses black_box). A bench with neither is
+/// latency-only wall-clock; TP without BB may be partially elided by the
+/// optimizer (the COVERAGE.md "gap" classes). Pure, so unit-testable.
+fn detect_metrics(src: &str) -> (bool, bool) {
+    (src.contains("Throughput"), src.contains("black_box"))
+}
+
+/// Which dataset-grounding literals the bench source mentions, in canonical
+/// (declaration) order. Pure, so unit-testable.
+fn detect_datasets(src: &str) -> Vec<&'static str> {
+    DATASET_LITERALS
+        .iter()
+        .copied()
+        .filter(|l| src.contains(l))
+        .collect()
+}
+
+/// Enumerate every bench target of the workspace rooted at `manifest` via
+/// `cargo metadata --no-deps`, grep each source for throughput/black_box/dataset
+/// grounding, and emit `docs/benchmarks/index.json` (schema
+/// `wasm4pm.benchmark-index.v1`). Auto-discovered module-only files (no `fn main`,
+/// not registered — e.g. `benches/helpers.rs`) are excluded. Also regenerates the
+/// per-bench inventory table in `COVERAGE.md` under its existing heading.
+fn cmd_index(manifest: &Path, out_dir: &Path) -> i32 {
+    let out = Command::new("cargo")
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--manifest-path",
+            &manifest.to_string_lossy(),
+        ])
+        .output();
+    let out = match out {
+        Ok(o) if o.status.success() => o,
+        Ok(o) => {
+            eprintln!(
+                "cargo metadata failed ({}): {}",
+                o.status,
+                String::from_utf8_lossy(&o.stderr)
+            );
+            return 1;
+        }
+        Err(e) => {
+            eprintln!("cannot spawn cargo metadata: {e}");
+            return 1;
+        }
+    };
+    let meta: Value = match serde_json::from_slice(&out.stdout) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("unparseable cargo metadata output: {e}");
+            return 1;
+        }
+    };
+
+    // Per-package registered bench names (from the Cargo.toml text) + manifest dir.
+    let mut registered_by_pkg: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut manifest_dir_by_pkg: BTreeMap<String, PathBuf> = BTreeMap::new();
+    if let Some(packages) = meta.get("packages").and_then(Value::as_array) {
+        for pkg in packages {
+            let Some(name) = pkg.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(mp) = pkg.get("manifest_path").and_then(Value::as_str) {
+                let mp = PathBuf::from(mp);
+                if let Some(text) = fs::read_to_string(&mp).ok().or(None) {
+                    registered_by_pkg.insert(name.to_string(), parse_registered_benches(&text));
+                }
+                if let Some(dir) = mp.parent() {
+                    manifest_dir_by_pkg.insert(name.to_string(), dir.to_path_buf());
+                }
+            }
+        }
+    }
+
+    let mut benches: Vec<Value> = Vec::new();
+    if let Some(packages) = meta.get("packages").and_then(Value::as_array) {
+        for pkg in packages {
+            let Some(pkg_name) = pkg.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(targets) = pkg.get("targets").and_then(Value::as_array) else {
+                continue;
+            };
+            for t in targets {
+                let is_bench = t
+                    .get("kind")
+                    .and_then(Value::as_array)
+                    .map(|k| k.iter().any(|k| k.as_str() == Some("bench")))
+                    .unwrap_or(false);
+                if !is_bench {
+                    continue;
+                }
+                let Some(name) = t.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let registered = registered_by_pkg
+                    .get(pkg_name)
+                    .map(|r| r.iter().any(|n| n == name))
+                    .unwrap_or(false);
+                let src_path = t
+                    .get("src_path")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from);
+                let src = src_path
+                    .as_ref()
+                    .and_then(|p| fs::read_to_string(p).ok())
+                    .unwrap_or_default();
+                // Auto-discovered shared modules (no `fn main`) — e.g.
+                // benches/helpers.rs — are not runnable benches; exclude them.
+                if !registered && !src.contains("fn main") {
+                    continue;
+                }
+                // harness=false shows up in metadata as test:false for bench targets.
+                let harness = t.get("test").and_then(Value::as_bool).unwrap_or(true);
+                let (throughput, black_box) = detect_metrics(&src);
+                let path = match (&src_path, manifest_dir_by_pkg.get(pkg_name)) {
+                    (Some(p), Some(dir)) => p
+                        .strip_prefix(dir)
+                        .map(|r| r.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_else(|_| p.to_string_lossy().into_owned()),
+                    (Some(p), None) => p.to_string_lossy().into_owned(),
+                    _ => String::new(),
+                };
+                benches.push(serde_json::json!({
+                    "name": name,
+                    "crate": pkg_name,
+                    "registered": registered,
+                    "path": path,
+                    "harness": harness,
+                    "uses_throughput": throughput,
+                    "uses_black_box": black_box,
+                    "datasets": detect_datasets(&src),
+                }));
+            }
+        }
+    }
+    benches.sort_by(|a, b| {
+        let key = |v: &Value| {
+            (
+                v.get("crate").and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                v.get("name").and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+
+    let index = serde_json::json!({
+        "schema": INDEX_SCHEMA,
+        "generated_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+        "manifest": manifest.to_string_lossy(),
+        "bench_count": benches.len(),
+        "benches": benches,
+    });
+
+    if let Err(e) = fs::create_dir_all(out_dir) {
+        eprintln!("cannot create {}: {e}", out_dir.display());
+        return 1;
+    }
+    let out_path = out_dir.join("index.json");
+    if let Err(e) = fs::write(
+        &out_path,
+        serde_json::to_string_pretty(&index).unwrap() + "\n",
+    ) {
+        eprintln!("cannot write {}: {e}", out_path.display());
+        return 1;
+    }
+
+    let coverage_updated = regenerate_coverage(out_dir, &index);
+    println!(
+        "index: {} benches → {}{}",
+        benches.len(),
+        out_path.display(),
+        if coverage_updated {
+            format!(" + {}", out_dir.join("COVERAGE.md").display())
+        } else {
+            String::new()
+        }
+    );
+    0
+}
+
+/// Metric column for the COVERAGE.md inventory: TP = uses Throughput, BB = uses
+/// black_box, latency-only = neither.
+fn metric_label(throughput: bool, black_box: bool) -> &'static str {
+    match (throughput, black_box) {
+        (true, true) => "TP + BB",
+        (true, false) => "TP",
+        (false, true) => "BB",
+        (false, false) => "latency-only",
+    }
+}
+
+/// Regenerate the per-bench inventory table in `<out_dir>/COVERAGE.md`: replace
+/// everything from the `## Per-bench inventory` heading up to (not including)
+/// `## Remaining gaps` with a generated table over the index's benches, and mark
+/// the doc-status header as index-generated. Returns false (no change) when the
+/// heading is absent — never fabricates a COVERAGE.md that does not exist.
+fn regenerate_coverage(out_dir: &Path, index: &Value) -> bool {
+    let cov_path = out_dir.join("COVERAGE.md");
+    let Ok(existing) = fs::read_to_string(&cov_path) else {
+        return false;
+    };
+    const HEADING: &str = "## Per-bench inventory";
+    const NEXT: &str = "## Remaining gaps";
+    let Some(hpos) = existing.find(HEADING) else {
+        eprintln!("warning: {} has no \"{HEADING}\" heading — table not regenerated", cov_path.display());
+        return false;
+    };
+    let tail_start = existing[hpos..]
+        .find(NEXT)
+        .map(|p| hpos + p)
+        .unwrap_or(existing.len());
+
+    let mut section = String::from(HEADING);
+    section.push_str("\n\n<!-- GENERATED by `bench-tools index` — edit benches, not this table. -->\n\n");
+    section.push_str(
+        "Metric legend: **TP** = uses `criterion::Throughput`; **BB** = uses `black_box`;\n\
+         **latency-only** = neither. Real data = grounds on `bench_data/` XES/OCEL fixtures\n\
+         or `tests/fixtures/papers/*.json`.\n\n",
+    );
+    section.push_str("| Bench | Metric | Real data | Notes |\n|-------|--------|-----------|-------|\n");
+    if let Some(rows) = index.get("benches").and_then(Value::as_array) {
+        for b in rows {
+            let name = b.get("name").and_then(Value::as_str).unwrap_or("?");
+            let krate = b.get("crate").and_then(Value::as_str).unwrap_or("?");
+            let throughput = b.get("uses_throughput").and_then(Value::as_bool).unwrap_or(false);
+            let black_box = b.get("uses_black_box").and_then(Value::as_bool).unwrap_or(false);
+            let registered = b.get("registered").and_then(Value::as_bool).unwrap_or(false);
+            let datasets = b.get("datasets").and_then(Value::as_array);
+            let real = match datasets {
+                Some(d) if !d.is_empty() => "**yes**",
+                _ => "synthetic",
+            };
+            let mut notes = vec![format!("generated (crate: {krate})")];
+            if !registered {
+                notes.push("auto-discovered".to_string());
+            }
+            if throughput && !black_box {
+                notes.push("lacks `black_box` (gap)".to_string());
+            }
+            if !throughput && !black_box {
+                notes.push("no TP/BB (gap)".to_string());
+            }
+            let _ = writeln!(
+                section,
+                "| {name} | {} | {real} | {} |",
+                metric_label(throughput, black_box),
+                notes.join("; ")
+            );
+        }
+    }
+    section.push('\n');
+
+    let mut updated = String::with_capacity(existing.len() + section.len());
+    updated.push_str(&existing[..hpos]);
+    updated.push_str(&section);
+    updated.push_str(&existing[tail_start..]);
+
+    // Doc-status header: mark the file as index-generated (honest provenance).
+    if let Some(rest) = updated.strip_prefix("<!--") {
+        if let Some(end) = rest.find("-->") {
+            let inner = &rest[..end];
+            if !inner.contains("regenerated-by") {
+                updated = format!("<!--{} regenerated-by: bench-tools index -->{}", inner.trim_end(), &rest[end + 3..]);
+            }
+        }
+    }
+
+    if let Err(e) = fs::write(&cov_path, updated) {
+        eprintln!("warning: cannot write {}: {e}", cov_path.display());
+        return false;
+    }
+    true
+}
+
 // --------------------------------------------------------------------------- arg parsing
 fn flag_value(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -1440,6 +1764,9 @@ fn usage() -> i32 {
          verify   --receipt FILE       --allow-dirty\n\
          ledger   --bench SUBSTR        (chain integrity + per-bench trend)\n\
          attest   --criterion-dir DIR  --out-dir DIR  (correctness × performance)\n\
+         index    --manifest FILE      --out-dir DIR (benchmark inventory: index.json\n\
+                  + COVERAGE.md inventory table; auto-discovered module-only\n\
+                  benches without `fn main` are excluded)\n\
          budget   --criterion-dir DIR  --budgets FILE (machine-independent SLOs;
                   exit 3 = skipped, no calibration anchor)"
     );
@@ -1528,6 +1855,15 @@ fn main() {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| repo_root().join("docs").join("benchmarks"));
             cmd_attest(&criterion_dir, &out_dir)
+        }
+        "index" => {
+            let manifest = flag_value(rest, "--manifest")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| repo_root().join("Cargo.toml"));
+            let out_dir = flag_value(rest, "--out-dir")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| repo_root().join("docs").join("benchmarks"));
+            cmd_index(&manifest, &out_dir)
         }
         "-h" | "--help" | "help" => usage(),
         other => {
@@ -1894,5 +2230,43 @@ mod tests {
         assert!(fmt_time(1_500_000.0).ends_with(" ms"));
         assert!(fmt_time(1_500.0).ends_with(" µs"));
         assert!(fmt_time(500.0).ends_with(" ns"));
+    }
+
+    // ---- index: registration / metric / dataset detection ---------------
+    #[test]
+    fn registered_benches_parsed_from_manifest_text() {
+        let toml = "\
+[package]\nname = \"x\"\n\
+[[bench]]\nname = \"alpha\"\nharness = false\n\n\
+[[bench]]\nname = \"beta\"\nharness = false\n\n\
+[dev-dependencies]\ncriterion = \"0.5\"\n";
+        let names = parse_registered_benches(toml);
+        assert!(names.contains(&"alpha".to_string()));
+        assert!(names.contains(&"beta".to_string()));
+        assert_eq!(names.len(), 2, "non-bench sections must not leak in");
+    }
+
+    #[test]
+    fn registered_benches_empty_without_bench_sections() {
+        assert!(parse_registered_benches("[package]\nname = \"x\"\n").is_empty());
+    }
+
+    #[test]
+    fn metrics_and_datasets_detected() {
+        let grounded = "use criterion::{criterion_group, Throughput, black_box};\
+                        let p = Path::new(\"bench_data/sepsis.xes\");";
+        assert_eq!(detect_metrics(grounded), (true, true));
+        assert_eq!(detect_datasets(grounded), vec!["bench_data/"]);
+        let bare = "fn main() { println!(\"latency\"); }";
+        assert_eq!(detect_metrics(bare), (false, false));
+        assert!(detect_datasets(bare).is_empty());
+    }
+
+    #[test]
+    fn metric_label_combinations() {
+        assert_eq!(metric_label(true, true), "TP + BB");
+        assert_eq!(metric_label(true, false), "TP");
+        assert_eq!(metric_label(false, true), "BB");
+        assert_eq!(metric_label(false, false), "latency-only");
     }
 }
