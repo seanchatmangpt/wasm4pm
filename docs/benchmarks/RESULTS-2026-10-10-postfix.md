@@ -116,3 +116,18 @@ both real logs (sepsis 42.8 ms ≈ 100x simd_streaming_dfg; bpi2020 372.3 ms ≈
 - Zero edits to `benchmarks/real_data_wasm_bench.js` (paths already resolved
   post-639138cd5).
 - Date: 2026-10-10.
+
+## Cognition re-run — 2026-10-10 post-fix (same host)
+
+cognition_divan completed exit 0 (asp atom-cap fix holds at noise=64:
+132.8 µs); scenario set byte-identical to the baseline 660/660 claim.
+breed_latency 55 breeds + anchor: calibration anchor 17.85 → 17.94 µs
+(+0.5%, machine-comparable); typical breeds +30–150% median (soar +153%,
+mycin +104%, sat_cdcl +107%) — with the anchor flat this is per-run
+instrumentation cost from the anticheat provenance registry + trace
+contracts, not machine drift. Legitimate work-per-run outliers: dendral
+22.3 µs → 109.4 ms (~4,897×; the real isomer enumeration replaced the
+substring stub), abductive_lp +2,064% (real subset enumeration), act_r
++465%. triz −4.8%, contingent_plan −14% improved. universal_anticheat at
+rerun time read 54/3 (three X2 vocabulary rows racing lane 16's landing);
+the committed tree is 57/57 (oracle_hidden-fix commit c79a92abe).
