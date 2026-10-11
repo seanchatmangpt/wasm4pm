@@ -183,13 +183,16 @@ pub fn discover_ocel_dfg_pure(ocel: &OCEL) -> DFG {
     }
 
     // Sort events by timestamp (ISO 8601 sorts lexicographically without parsing).
-    // Use sort_unstable_by + str comparison to avoid allocating a String per comparison.
+    // The key (timestamp, positional idx) is unique per element — the positional
+    // index breaks ties so the permutation is fully determined regardless of
+    // sort algorithm stability (determinism gate).
     for events in events_by_object.values_mut() {
         events.sort_unstable_by(|(ai, _), (bi, _)| {
             ocel.events[*ai]
                 .timestamp
                 .as_str()
                 .cmp(ocel.events[*bi].timestamp.as_str())
+                .then(ai.cmp(bi))
         });
     }
 
@@ -286,15 +289,6 @@ pub fn discover_ocel_dfg_per_type_pure(ocel: &OCEL) -> std::collections::BTreeMa
 
         let use_bitmask = activity_count <= 64;
 
-        // Fix C: pre-compute global activity frequencies once, outside the per-type loop
-        let global_activity_counts: FxHashMap<String, usize> = {
-            let mut m: FxHashMap<String, usize> = FxHashMap::default();
-            for event in &ocel.events {
-                *m.entry(event.event_type.clone()).or_default() += 1;
-            }
-            m
-        };
-
         // For each object type, discover a separate DFG
         for obj_type in &ocel.object_types {
             let mut dfg = DFG::new();
@@ -315,29 +309,39 @@ pub fn discover_ocel_dfg_per_type_pure(ocel: &OCEL) -> std::collections::BTreeMa
                 }
             }
 
-            // Collect events for each object of this type
+            // Collect events for each object of this type, plus per-type
+            // activity counts from exactly the events attached to objects of
+            // this type (NOT global counts — a global count assigns a node a
+            // frequency inflated by other types' events).
+            let mut per_type_activity_counts: FxHashMap<&str, usize> = FxHashMap::default();
             for (idx, event) in ocel.events.iter().enumerate() {
                 for obj_id in event.all_object_ids() {
                     if let Some(events) = events_by_object.get_mut(obj_id) {
                         events.push((idx, event.event_type.as_str()));
+                        *per_type_activity_counts
+                            .entry(event.event_type.as_str())
+                            .or_default() += 1;
                     }
                 }
             }
 
             // Sort events by timestamp (ISO 8601 sorts lexicographically without parsing).
-            // sort_unstable_by with str comparison avoids a String allocation per comparison.
+            // Key (timestamp, positional idx) is unique per element, so the
+            // permutation is fully determined even with an unstable sort
+            // (determinism gate: tied timestamps no longer reorder by partition).
             for events in events_by_object.values_mut() {
                 events.sort_unstable_by(|(ai, _), (bi, _)| {
                     ocel.events[*ai]
                         .timestamp
                         .as_str()
                         .cmp(ocel.events[*bi].timestamp.as_str())
+                        .then(ai.cmp(bi))
                 });
             }
 
-            // Fix C: use pre-computed global activity frequencies
+            // Per-type node frequency: count only this type's attached events.
             for node in &mut dfg.nodes {
-                if let Some(count) = global_activity_counts.get(&node.id) {
+                if let Some(count) = per_type_activity_counts.get(node.id.as_str()) {
                     node.frequency = *count;
                 }
             }

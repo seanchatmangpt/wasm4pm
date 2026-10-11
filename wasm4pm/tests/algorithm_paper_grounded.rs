@@ -908,6 +908,7 @@ fn minimal_ocel_one_type() -> wasm4pm::models::OCEL {
     OCEL {
         event_types: vec!["A".to_string(), "B".to_string()],
         object_types: vec!["order".to_string()],
+        object_type_defs: Vec::new(),
         events: vec![
             OCELEvent {
                 id: "e1".to_string(),
