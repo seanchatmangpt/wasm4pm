@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/benchmarks/README.md; source-sha256: 184d4f1d50950ea199698c0421f07d8e092bd9a2b921418a2e92cea3dd4ca772; reason: path-local authority or entrypoint -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/benchmarks/README.md; source-sha256: 382411a4a74fed8ae415c71b6474e39111bc2c2f8bb54773dd1f833314f5cb07; reason: path-local authority or entrypoint -->
 
 # Benchmark Regression, Reporting & Receipts
 
