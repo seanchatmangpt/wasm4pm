@@ -23,6 +23,18 @@
     For long traces containing 256 or more events, activities occurring at index 256 or later are ignored. They will be treated as absent, corrupting constraint support and confidence calculations.
   - **U128 activity mask**: The `activity_mask` is restricted to `activity_idx < 128`. However, `activity_mask` is not used in the Phase 2 analysis, so this does not cause functional errors.
   - Early exit for empty logs (`n == 0 || total_cases == 0`) prevents division by zero in support calculations.
+- **Confidence Semantics** (commit `2c980c399`):
+  - `appears_before` is any-occurrence ordering (`first_a < last_b`); the old
+    first-only ordering mis-called a B-A-B trace a violation.
+  - ChainResponse/ChainPrecedence use real immediate-window semantics over the
+    raw event sequence.
+  - Succession uses a single confidence `sat / max(|a|,|b|)` replacing the old
+    double gate.
+  - Violating traces now deflate confidence; previously they were absent from
+    both numerator and denominator, inflating reported confidence. Discovered
+    constraint sets can therefore shrink (constraints at or below the
+    `min_confidence = 0.8` gate drop out).
+  - Pure core extracted as `discover_declare_from_log`.
 
 ## Improvement Areas
 - **Correctness Optimization**:

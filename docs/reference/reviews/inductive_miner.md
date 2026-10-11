@@ -19,6 +19,10 @@
     ```
     If the recursion depth exceeds 100, it safely falls back to a `flower` tree node.
   - Returns a `flower` tree node as a fallback when no cuts (XOR, Sequence, Parallel, Loop) are found, ensuring the algorithm always succeeds and guarantees a sound model (no deadlocks, always terminates).
+  - Since `2c980c399` the flower fallback is surfaced, not silent: the discovery
+    JSON reports `fallback: "flower"` (or `"none"`) and a warning is emitted.
+    Variant dedup is a count-preserving `BTreeMap` pass (deterministic
+    cut-detection order).
 - **Memory Safety**:
   - In `build_df_subset`, the code maps activity strings to temporary indices `idx_map: FxHashMap<&str, usize>` and counts edges in an integer-indexed map `FxHashMap<(usize, usize), usize>`. This requires only ~12 bytes/entry compared to ~80 bytes/entry for string keys, avoiding excessive allocations during recursive subdivisions.
 

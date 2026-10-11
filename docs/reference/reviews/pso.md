@@ -13,6 +13,13 @@
 - **Boundary Checks**:
   - Validates `swarm_size >= 1` and `iterations >= 1`, returning `None` if unsatisfied.
   - Returns `None` (`"no_edges"`) early if there are no directly-follows relationships in the log.
+- **Update Semantics** (commit `227bd51ad`):
+  - Canonical PSO velocity update: `v = w·v + c1·r1·(pbest − x) + c2·r2·(gbest − x)`
+    with linear inertia decay `w` 0.9 → 0.4, `c1 = c2 = 2.0`, and velocity clamped
+    to `[−vmax, vmax]` with `vmax = 2.0`. Positions are a continuous `[0,1]`
+    relaxation of the edge set, decoded at threshold 0.5.
+  - Pre-`227bd51ad` the "PSO" was a stochastic pbest/gbest blend (no velocity or
+    inertia term); that blend-based update is gone.
 - **Crucial Bug Fix**:
   - A prior bug only updated `pbest_fitness` while leaving the `pbest` position at its initial value. This has been corrected:
     ```rust
@@ -25,9 +32,13 @@
 
 ## Improvement Areas
 - **Performance Optimization**:
-  - `blend_edges_seeded` creates fresh `HashSet` instances on every iteration. This causes a massive number of heap allocations when running many iterations. Implementing in-place blending (e.g. mutating the source set) would reduce allocation latency.
+  - Pre-`227bd51ad` the PSO step used `blend_edges_seeded`, which allocates fresh
+    `HashSet` instances per iteration. The committed velocity update removes this
+    from the PSO path; the helper remains for the genetic-algorithm crossover.
 - **Logic Refinement**:
-  - The inertia and acceleration weights in PSO (pull toward pbest=0.2, pull toward gbest=0.3) are hardcoded. Exposing these coefficients would allow users to tune exploration vs. exploitation trade-offs.
+  - The PSO constants (`W_START = 0.9`, `W_END = 0.4`, `c1 = c2 = 2.0`,
+    `vmax = 2.0`) are hardcoded. Exposing these coefficients would allow users to
+    tune exploration vs. exploitation trade-offs.
 
 ## Code References
 - **Rust Implementation**: `wasm4pm/src/genetic_discovery.rs` -> `discover_pso_algorithm`, `discover_pso_algorithm_from_log`
