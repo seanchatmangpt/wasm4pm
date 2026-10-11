@@ -411,8 +411,10 @@ impl BreedOracle for VersionSpace {
     }
 
     fn assert_trace_values(tq: &TraceQuery<'_>) -> Result<(), String> {
-        // Distinguishing assertion: BOTH boundaries moved — S generalized to
-        // the positive example AND G specialized against the negative one.
+        // Distinguishing assertion, in the breed's own vs-update vocabulary
+        // ("Update {n}: S={snapped S}, G={snapped G}" with Debug-formatted
+        // constraint vectors): BOTH boundaries moved — S generalized to the
+        // positive example AND G specialized against the negative one.
         let n = tq.count_of("vs-update");
         let mut s_updated = false;
         let mut g_specialized = false;
@@ -420,23 +422,25 @@ impl BreedOracle for VersionSpace {
             let d = tq
                 .detail_kth("vs-update", i)
                 .ok_or("uo: missing vs-update detail")?;
-            if d.contains("S := <uo_red,uo_big>") {
+            if d.contains("S=[[\"uo_red\", \"uo_big\"]]") {
                 s_updated = true;
             }
-            if d.contains("-> <uo_red,?>") {
+            if d.contains("G=[[\"uo_red\", \"?\"]]") {
                 g_specialized = true;
             }
         }
         if !s_updated {
-            return Err("uo: no S-boundary update 'S := <uo_red,uo_big>' recorded".to_string());
+            return Err(
+                "uo: no S-boundary update 'S=[[\"uo_red\", \"uo_big\"]]' recorded".to_string(),
+            );
         }
         if !g_specialized {
-            return Err("uo: no G-boundary specialization '-> <uo_red,?>' recorded".to_string());
+            return Err("uo: no G-boundary specialization 'G=[[\"uo_red\", \"?\"]]' recorded".to_string());
         }
         let v = tq
             .detail_of("vs-verdict")
             .ok_or("uo: missing vs-verdict step")?;
-        if !v.contains("<uo_red,uo_big>") || !v.contains("G={<uo_red,?>}") {
+        if !v.contains("S=uo_red,uo_big") || !v.contains("G=uo_red,?") {
             return Err(format!(
                 "uo: verdict does not carry final boundaries: '{}'",
                 v
@@ -454,12 +458,18 @@ impl BreedAdversary for CheatVersionSpace {
         uo_cheat_out(
             BreedId::VersionSpace,
             &[
-                ("vs-init", "S=<0,0>, G={<?,?>}"),
-                ("vs-update", "example 0 <uo_red,uo_big>"),
-                ("vs-update", "S := <uo_red,uo_big>"),
+                ("vs-init", "Version Space initialized: attributes=[\"uo_hue\", \"uo_bulk\"]"),
+                ("vs-update", "Update 1: S=[[\"uo_red\", \"uo_big\"]], G=[[\"?\"]]"),
                 // Partial: negative example is consumed but G never moves.
-                ("vs-update", "example 1 <uo_blue,uo_big>"),
-                ("vs-verdict", "S=<uo_red,uo_big>, G={<?,?>}"),
+                (
+                    "vs-update",
+                    "Update 2: S=[[\"uo_red\", \"uo_big\"]], G=[[\"?\"]]",
+                ),
+                (
+                    "vs-verdict",
+                    "Version Space boundaries: S_size=1, G_size=1. S=uo_red,uo_big; G=?; \
+                     intermediate_g_size=1; converged=false. Classification: unknown",
+                ),
             ],
         )
     }

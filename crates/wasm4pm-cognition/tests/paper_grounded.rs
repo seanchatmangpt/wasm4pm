@@ -3456,6 +3456,30 @@ fn event_calculus_paper_grounded() {
             query_id, verdict_str, computed
         );
     }
+
+    // Clipping-check enrichment: each initiating ec-infer step must carry the
+    // explicit Clipped(t,f,qt) check and the HoldsAt(f,qt) conclusion. For the
+    // paper's narrative: lecturer holds at t=4 unclipped; the promote event at
+    // t=5 clips the lecturer period over (2,7].
+    let clip_details: Vec<&str> = output
+        .inference_trace
+        .iter()
+        .filter(|t| t.kind == "ec-infer")
+        .map(|t| t.detail.as_str())
+        .collect();
+    let has = |needle: &str| clip_details.iter().any(|d| d.contains(needle));
+    assert!(
+        has("HoldsAt(lecturer,4) = true"),
+        "ec-infer must conclude HoldsAt(lecturer,4) = true (inertia from hire@2)"
+    );
+    assert!(
+        has("Clipped(2,lecturer,7) = true"),
+        "ec-infer must record Clipped(2,lecturer,7) = true (promote@5 clips lecturer)"
+    );
+    assert!(
+        has("HoldsAt(lecturer,7) = false"),
+        "ec-infer must conclude HoldsAt(lecturer,7) = false (clipped by promote@5)"
+    );
 }
 
 #[test]
@@ -4605,13 +4629,13 @@ fn script_sam_paper_grounded() {
         assert_eq!(&fact.value, v.as_str().unwrap());
     }
 
-    // Verify gap-inference trace step exists
+    // Verify infer-gap trace step exists
     assert!(
         output
             .inference_trace
             .iter()
-            .any(|t| t.kind == "gap-inference"),
-        "script_sam must emit gap-inference trace steps \
+            .any(|t| t.kind == "infer-gap"),
+        "script_sam must emit infer-gap trace steps \
          per Schank & Abelson 1977 bounded inference principle"
     );
 }

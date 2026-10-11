@@ -286,39 +286,39 @@ pub static QUALITATIVE_REASON_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     ],
 };
 
-/// Script SAM lifecycle: script-selection -> alignment-success* -> inference-bounds -> role-binding* -> gap-inference*
+/// Script SAM lifecycle: select-script+ -> align-event* -> bind-role* -> infer-gap* -> summary
 pub static SCRIPT_SAM_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     breed_id: "script_sam",
     phases: &[
         LifecyclePhase {
             name: "select",
-            kinds: &["script-selection"],
+            kinds: &["select-script"],
             min_occurrences: 1,
-            max_occurrences: 1,
+            max_occurrences: usize::MAX,
         },
         LifecyclePhase {
             name: "align",
-            kinds: &["alignment-success"],
+            kinds: &["align-event"],
             min_occurrences: 0,
             max_occurrences: usize::MAX,
         },
         LifecyclePhase {
-            name: "bounds",
-            kinds: &["inference-bounds"],
-            min_occurrences: 0,
-            max_occurrences: 1,
-        },
-        LifecyclePhase {
             name: "bind",
-            kinds: &["role-binding"],
+            kinds: &["bind-role"],
             min_occurrences: 0,
             max_occurrences: usize::MAX,
         },
         LifecyclePhase {
             name: "infer",
-            kinds: &["gap-inference"],
+            kinds: &["infer-gap"],
             min_occurrences: 0,
             max_occurrences: usize::MAX,
+        },
+        LifecyclePhase {
+            name: "summary",
+            kinds: &["summary"],
+            min_occurrences: 1,
+            max_occurrences: 1,
         },
     ],
 };
