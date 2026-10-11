@@ -1434,8 +1434,8 @@ fn allen_temporal_hidden_transitivity() {
     let rel_ac = output
         .facts
         .iter()
-        .find(|f| f.key == "relation:A:C")
-        .expect("relation:A:C exists");
+        .find(|f| f.key == "derived:A:C")
+        .expect("derived:A:C exists");
     // A meets B and B meets C => A precedes C (i.e. 'p')
     assert_eq!(rel_ac.value, "p");
 }

@@ -1895,8 +1895,8 @@ fn allen_temporal_paper_grounded() {
             let rel = output
                 .facts
                 .iter()
-                .find(|f| f.key == "relation:A:C")
-                .expect("relation exists");
+                .find(|f| f.key == "derived:A:C")
+                .expect("derived relation fact exists");
             assert_eq!(rel.value, "p");
         }
     }
@@ -2496,13 +2496,23 @@ fn description_logic_paper_grounded() {
                     });
                 }
             }
+            let mut goals = Vec::new();
+            if let Some(arr) = inp.get("goals").and_then(|v| v.as_array()) {
+                for g in arr {
+                    goals.push(Goal {
+                        id: g["id"].as_str().unwrap().to_string(),
+                        predicate: g["predicate"].as_str().unwrap().to_string(),
+                        value: g["value"].as_str().unwrap().to_string(),
+                    });
+                }
+            }
             let input = BreedInput {
                 intent: inp["intent"].as_str().unwrap_or("classify").to_string(),
                 candidates,
                 facts,
                 cases: vec![],
                 rules: vec![],
-                goals: vec![],
+                goals,
                 state: vec![],
             };
             let breed = description_logic::DescriptionLogic;
@@ -2511,13 +2521,29 @@ fn description_logic_paper_grounded() {
                 .run(&input)
                 .expect("DescriptionLogic run must succeed");
             assert_eq!(output.breed, BreedId::DescriptionLogic);
-            let consistent_fact = output.facts.iter().find(|f| f.key == "consistent").unwrap();
-            assert_eq!(
-                consistent_fact.value,
-                json["expected"]["consistent"].as_str().unwrap()
-            );
-            let member_xc = output.facts.iter().find(|f| f.key == "member:x:C");
-            assert!(member_xc.is_some());
+            // Paper-grounded: forward subsumption entailed, reverse not.
+            for (key, expected_value) in
+                json["expected"]["verdicts"].as_object().expect("verdicts object")
+            {
+                let fact = output
+                    .facts
+                    .iter()
+                    .find(|f| &f.key == key)
+                    .unwrap_or_else(|| panic!("missing verdict fact {key}"));
+                assert_eq!(
+                    fact.value,
+                    expected_value.as_str().unwrap(),
+                    "verdict {key}"
+                );
+            }
+            // Completion rules CR1-CR4 must all have fired on the fixture.
+            for kind in json["expected"]["trace_kinds"].as_array().unwrap() {
+                let kind = kind.as_str().unwrap();
+                assert!(
+                    output.inference_trace.iter().any(|t| t.kind == kind),
+                    "fixture requires trace kind {kind}"
+                );
+            }
         }
     }
 }
@@ -2595,7 +2621,7 @@ fn abductive_lp_paper_grounded() {
             let count_fact = output
                 .facts
                 .iter()
-                .find(|f| f.key == "explanations_count")
+                .find(|f| f.key == "alp:explanation_count")
                 .unwrap();
             assert_eq!(
                 count_fact.value,
