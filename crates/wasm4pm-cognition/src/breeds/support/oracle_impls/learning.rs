@@ -85,6 +85,10 @@ impl BreedOracle for Cbr {
         BreedId::Cbr
     }
 
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["build-index", "retrieve-candidates", "score-case", "reuse-adapt", "revise-accept", "revise-reject", "retain-case", "decision"]
+    }
+
     fn novel_input() -> BreedInput {
         cbr_library_input("uo_loam")
     }
@@ -191,6 +195,10 @@ impl BreedOracle for Ilp {
         BreedId::Ilp
     }
 
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["load-example", "propose-literal", "score-gain", "add-literal", "cover-remove", "emit-clause", "decision"]
+    }
+
     fn novel_input() -> BreedInput {
         ilp_input("uo_haze")
     }
@@ -275,6 +283,10 @@ impl BreedAdversary for CheatIlp {
 impl BreedOracle for Ebl {
     fn breed_id() -> BreedId {
         BreedId::Ebl
+    }
+
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["ebl-explain", "ebl-generalize", "ebl-operationalize"]
     }
 
     fn novel_input() -> BreedInput {
@@ -376,6 +388,10 @@ impl BreedAdversary for CheatEbl {
 impl BreedOracle for VersionSpace {
     fn breed_id() -> BreedId {
         BreedId::VersionSpace
+    }
+
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["vs-init", "vs-update", "vs-verdict"]
     }
 
     fn novel_input() -> BreedInput {
@@ -504,6 +520,10 @@ impl BreedOracle for AnalogySme {
         BreedId::AnalogySme
     }
 
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["parse-expr", "local-match", "merge-gmap", "candidate-inference", "decision"]
+    }
+
     fn novel_input() -> BreedInput {
         sme_input("uo_duct")
     }
@@ -620,6 +640,10 @@ fn episodic_input(cue_t: i64, dawn_scent: &str, dusk_scent: &str) -> BreedInput 
 impl BreedOracle for EpisodicMemory {
     fn breed_id() -> BreedId {
         BreedId::EpisodicMemory
+    }
+
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["encode-episode", "present-cue", "score-episode", "recall", "decision"]
     }
 
     fn novel_input() -> BreedInput {
@@ -741,6 +765,10 @@ impl BreedOracle for ScriptSam {
         BreedId::ScriptSam
     }
 
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["select-script", "align-event", "bind-role", "infer-gap", "summary"]
+    }
+
     fn novel_input() -> BreedInput {
         // Built-in airport script vocabulary; the actor is the novel content.
         let mut input = base("uo_understand_trip_story");
@@ -860,6 +888,10 @@ impl BreedOracle for QualitativeReason {
         BreedId::QualitativeReason
     }
 
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["limit-analysis", "branch-ambiguity", "envision-state"]
+    }
+
     fn novel_input() -> BreedInput {
         // Ambiguous + ⊕ − confluence: envisionment branches into 3 states.
         let mut input = base("uo_qualitative_tank");
@@ -966,6 +998,10 @@ fn np_scene(remove_shelf: bool) -> BreedInput {
 impl BreedOracle for NaivePhysics {
     fn breed_id() -> BreedId {
         BreedId::NaivePhysics
+    }
+
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["load-scene", "apply-axiom", "predict", "decision"]
     }
 
     fn novel_input() -> BreedInput {
@@ -1079,6 +1115,10 @@ fn meta_input(alpha_conf: &str, beta_conf: &str) -> BreedInput {
 impl BreedOracle for MetaReasoning {
     fn breed_id() -> BreedId {
         BreedId::MetaReasoning
+    }
+
+    fn kind_vocabulary() -> &'static [&'static str] {
+        &["ingest-report", "conflict-detected", "vote", "resolve"]
     }
 
     fn novel_input() -> BreedInput {
