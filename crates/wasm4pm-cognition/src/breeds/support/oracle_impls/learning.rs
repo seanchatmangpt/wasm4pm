@@ -889,7 +889,7 @@ impl BreedOracle for QualitativeReason {
     }
 
     fn kind_vocabulary() -> &'static [&'static str] {
-        &["limit-analysis", "branch-ambiguity", "envision-state"]
+        &["limit-analysis", "branch-ambiguity", "envision-state", "load-model"]
     }
 
     fn novel_input() -> BreedInput {

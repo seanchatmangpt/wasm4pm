@@ -771,7 +771,19 @@ impl BreedOracle for AutoinstinctNeurosis {
     }
 
     fn kind_vocabulary() -> &'static [&'static str] {
-        &["seed-beliefs", "affect-snapshot", "analyze", "detect-pattern", "belief-update", "decision"]
+        &[
+            "seed-beliefs",
+            "affect-snapshot",
+            "analyze",
+            "detect-pattern",
+            "belief-update",
+            "decision",
+            // NeuroticSystem response labels surface as trace step kinds
+            // (one TraceStep per process_input call, kind = response label).
+            "defensive",
+            "accepting",
+            "curious",
+        ]
     }
 
     fn novel_input() -> BreedInput {

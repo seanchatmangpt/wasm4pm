@@ -443,7 +443,7 @@ impl BreedOracle for EventCalculus {
     }
 
     fn kind_vocabulary() -> &'static [&'static str] {
-        &["ec-load", "ec-infer", "ec-model"]
+        &["ec-load", "ec-infer", "ec-model", "ec-verdict"]
     }
 
     /// A spark at t=3 initiates a glow; query HoldsAt(uo_glow, 5) = true.
