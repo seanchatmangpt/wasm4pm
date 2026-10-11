@@ -142,7 +142,7 @@ fn powl_discovery_running_example_decision_graph_cyclic_succeeds() {
         "POWL DecisionGraphCyclic must succeed on running-example: {:?}",
         result.err()
     );
-    let (arena, root) = result.unwrap();
+    let (arena, root, _ft) = result.unwrap();
     assert!(
         arena.get(root).is_some(),
         "Root handle must resolve in arena"
@@ -195,7 +195,7 @@ fn powl_discovery_roadtraffic_decision_graph_cyclic_succeeds() {
         "POWL DecisionGraphCyclic must succeed on roadtraffic: {:?}",
         result.err()
     );
-    let (arena, root) = result.unwrap();
+    let (arena, root, _ft) = result.unwrap();
     assert!(
         arena.get(root).is_some(),
         "Root handle must resolve in arena"
