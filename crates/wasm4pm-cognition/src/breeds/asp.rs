@@ -24,23 +24,20 @@ impl CognitionBreed for Asp {
         if input.rules.is_empty() && input.facts.is_empty() {
             return Err("ASP requires at least one rule or fact".to_string());
         }
+        // Normal logic programs do not allow NAF literals in rule heads.
+        for r in &input.rules {
+            if r.conclusion.trim().starts_with("not ") {
+                return Err(format!(
+                    "ASP rule head cannot contain negation-as-failure: {}",
+                    r.id
+                ));
+            }
+        }
         Ok(())
     }
 
     fn run(&self, input: &BreedInput) -> Result<BreedOutput, BreedError> {
         let mut trace = Vec::new();
-
-        trace.push(TraceStep {
-            step: trace.len(),
-            kind: "asp-load".to_string(),
-            detail: format!(
-                "Loaded {} rules, {} facts",
-                input.rules.len(),
-                input.facts.len()
-            ),
-            depth: 0,
-            objects: vec![],
-        });
 
         // 1. Partition atoms. ALL fact atoms are forced-true (a fact is a zero-body
         // rule, so it is in the least model of every reduct). Rule-referenced atoms are
@@ -78,14 +75,14 @@ impl CognitionBreed for Asp {
         // forced atoms are constant across all interpretations.
         let atoms_list: Vec<String> = rule_atoms.difference(&forced_atoms).cloned().collect();
 
+        // ground step: exactly 1, first. n = rule-referenced atoms, m = rules.
         trace.push(TraceStep {
             step: trace.len(),
-            kind: "asp-solve".to_string(),
+            kind: "ground".to_string(),
             detail: format!(
-                "Solving over {} enumerated rule atoms ({} forced fact atoms): {:?}",
-                atoms_list.len(),
-                forced_atoms.len(),
-                atoms_list
+                "{} atoms, {} rules",
+                rule_atoms.len(),
+                input.rules.len()
             ),
             depth: 0,
             objects: vec![],
@@ -110,7 +107,41 @@ impl CognitionBreed for Asp {
                     }
                 }
 
-                // Compute least model of the Gelfond-Lifschitz reduct P^I, seeded with
+                // NAF discard is determined by the interpretation alone: a rule is
+                // dropped when any of its NAF premises holds in the interpretation.
+                let dropped = input
+                    .rules
+                    .iter()
+                    .filter(|r| {
+                        r.premise.iter().any(|p| {
+                            p.strip_prefix("not ")
+                                .map(|atom| interpretation.contains(atom.trim()))
+                                .unwrap_or(false)
+                        })
+                    })
+                    .count();
+                let kept = input.rules.len() - dropped;
+
+                // guess-candidate: the mask as a candidate model M.
+                let m_list: Vec<&str> = interpretation.iter().map(|s| s.as_str()).collect();
+                trace.push(TraceStep {
+                    step: trace.len(),
+                    kind: "guess-candidate".to_string(),
+                    detail: format!("M={{{}}}", m_list.join(",")),
+                    depth: 0,
+                    objects: vec![],
+                });
+
+                // reduct: rules surviving NAF discard vs NAF-discarded.
+                trace.push(TraceStep {
+                    step: trace.len(),
+                    kind: "reduct".to_string(),
+                    detail: format!("{} rules kept, {} dropped", kept, dropped),
+                    depth: 0,
+                    objects: vec![],
+                });
+
+                // Compute least model of the Gelfond-Lifschitz reduct P^M, seeded with
                 // the forced facts (they are empty-body rules of the reduct).
                 let mut least_model: BTreeSet<String> = forced_atoms.clone();
                 loop {
@@ -143,10 +174,39 @@ impl CognitionBreed for Asp {
                     }
                 }
 
+                // least-model step: fixpoint of the reduct.
+                let lm_list: Vec<&str> = least_model.iter().map(|s| s.as_str()).collect();
+                trace.push(TraceStep {
+                    step: trace.len(),
+                    kind: "least-model".to_string(),
+                    detail: format!("LM(P^M)={{{}}}", lm_list.join(",")),
+                    depth: 0,
+                    objects: vec![],
+                });
+
                 // If interpretation == least_model, then interpretation is stable!
                 if interpretation == least_model {
+                    trace.push(TraceStep {
+                        step: trace.len(),
+                        kind: "stable-accept".to_string(),
+                        detail: format!("{} is a stable model", lm_list.join(",")),
+                        depth: 0,
+                        objects: vec![],
+                    });
                     let model_atoms: Vec<String> = interpretation.into_iter().collect();
                     stable_models.push(model_atoms);
+                } else {
+                    trace.push(TraceStep {
+                        step: trace.len(),
+                        kind: "stable-reject".to_string(),
+                        detail: format!(
+                            "LM(P^M) != M ({{{}}} vs {{{}}})",
+                            lm_list.join(","),
+                            m_list.join(",")
+                        ),
+                        depth: 0,
+                        objects: vec![],
+                    });
                 }
             }
         } else {
@@ -159,21 +219,24 @@ impl CognitionBreed for Asp {
             });
         }
 
-        // Trace stable models
-        for (idx, model) in stable_models.iter().enumerate() {
-            trace.push(TraceStep {
-                step: trace.len(),
-                kind: "asp-model".to_string(),
-                detail: format!("Model {}: {:?}", idx, model),
-                depth: 0,
-                objects: vec![],
-            });
-        }
+        // Final answer-set summary step.
+        trace.push(TraceStep {
+            step: trace.len(),
+            kind: "answer-set".to_string(),
+            detail: format!("{} answer set(s)", stable_models.len()),
+            depth: 0,
+            objects: vec![],
+        });
 
         // Set up output facts and selection
         let mut out_facts = Vec::new();
         out_facts.push(Fact {
             key: "stable_models_count".to_string(),
+            value: stable_models.len().to_string(),
+        });
+        // Mirror fact required by the ASP oracle postcondition.
+        out_facts.push(Fact {
+            key: "asp:answer_set_count".to_string(),
             value: stable_models.len().to_string(),
         });
 
@@ -220,10 +283,14 @@ impl CognitionBreed for Asp {
         if output.inference_trace.is_empty() {
             return Err("ASP must emit at least one trace step".to_string());
         }
-        let has_load = output.inference_trace.iter().any(|t| t.kind == "asp-load");
-        let has_solve = output.inference_trace.iter().any(|t| t.kind == "asp-solve");
-        if !has_load || !has_solve {
-            return Err("ASP trace must contain asp-load and asp-solve".to_string());
+        if output.inference_trace[0].kind != "ground" {
+            return Err("ASP trace must start with a ground step".to_string());
+        }
+        if output.inference_trace.last().map(|t| t.kind.as_str()) != Some("answer-set") {
+            return Err("ASP trace must end with an answer-set step".to_string());
+        }
+        if !output.facts.iter().any(|f| f.key == "asp:answer_set_count") {
+            return Err("ASP output must carry the asp:answer_set_count fact".to_string());
         }
         Ok(())
     }
