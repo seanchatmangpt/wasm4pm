@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-10-10; original: docs/reference/benchmarks.md -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/reference/benchmarks.md; source-sha256: cbaa03605dfbb80972eefecf510725ef49fb145c0fe1bfe7d64eec568d181dc2; reason: canonical Diátaxis or ADR surface -->
 
 # benchmarks.md
 
@@ -99,8 +99,11 @@ Discovery/mining: `fast_algorithms` (<50ms/call), `medium_algorithms`
 (no WASM boundary), `gall_process_portability` (POWL→DFA→WASM lowering,
 ≥5x regression bound at n=10000).
 
-Conformance/OCEL: `conformance_bench` (token replay, SIMD
-replay, ETConformance, DECLARE, temporal profiles), `self_conformance`,
+Conformance/OCEL: `conformance_bench` (token replay, streaming DFG replay
+via `SimdStreamingDfg` — its WASM simd128 path is width-1 lane
+read/replace/store, not a demonstrated vectorization win over the scalar
+path; see `wasm4pm/src/simd_streaming_dfg.rs` — ETConformance, DECLARE,
+temporal profiles), `self_conformance`,
 `ocel_flattening` (1:1/1:N/M:N loss), `ocel_export`, `parser_bench` (XES
 parsing), `cognition_infeasible` (autodiscovered, not registered).
 
@@ -112,7 +115,9 @@ ML/prediction/RL/drift: `ml_algorithms`, `ml_latency`, `ml_streaming_sim_bench`,
 `constant_latency_loops` (perf-counter cycle predictability),
 `rdtsc_validation` (timer read overhead), `autoprocess_latency` (cloud),
 `autoprocess_criterion` (cloud), `automl_profiling`, `hot_kernels`,
-`simd_inner_loops` (SIMD vs scalar, targets 4–8x), `cache_efficiency_bench`,
+`simd_inner_loops` (historically-named `Simd*` kernels; the implementations
+are scalar 4x/8x-unrolled loops with no platform SIMD intrinsics — see
+`wasm4pm/src/simd_inner_loops.rs`), `cache_efficiency_bench`,
 `streaming_vs_batch`, `streaming_algorithms`,
 `scalability_benchmark` (batch 256→8192, throughput inflection), `analytics`,
 `oracle_rank_validation` (cost of the anti-lie oracle checks themselves),
@@ -146,7 +151,7 @@ correctness courts, not latency benchmarks.
 | 35 capabilities vs BPI real logs (tier system) | `wasm4pm/tests/benchmarks.rs` | `cargo test --release --test benchmarks -- --include-ignored --nocapture` |
 | Batch vs streaming discovery | `wasm4pm/tests/bench_compare.rs` | `cargo test --release --test bench_compare -- --nocapture` |
 | Quality thresholds (fitness/precision/simplicity) | `wasm4pm/tests/quality_benchmarks.rs` | `cargo test --release --test quality_benchmarks -- --nocapture` |
-| LinUCB CPU vs GPU targets | `wasm4pm/examples/gpu_wgsl_benchmark.rs` | `cargo run --release -p wasm4pm --example gpu_wgsl_benchmark` |
+| Disjoint LinUCB (Li et al.) CPU baseline vs GPU targets | `wasm4pm/examples/gpu_wgsl_benchmark.rs` | `cargo run --release -p wasm4pm --example gpu_wgsl_benchmark` |
 
 These emit stdout/test evidence, not Criterion datasets — they do not feed the
 `bench-tools` pipeline (§5).
