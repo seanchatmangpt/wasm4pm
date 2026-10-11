@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: examples/cognition/README.md; source-sha256: 208823e73411ff5c0869a8f41687e9d8d20e4b14870de61abda72d8e49c076ed; reason: path-local authority or entrypoint -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-10-10; original: examples/cognition/README.md; source-sha256: dc04205f2a06bdaf519805f3f5d8a4d3b8b2bfa817e2c1ec2db47c9b3c604f34; reason: path-local authority or entrypoint -->
 
 # Cognition Examples
 
@@ -84,7 +84,7 @@ Every breed has a verified working example that exits 0, produces `status: ok`, 
 
 Chains wire multiple breeds end-to-end — each breed's output becomes the next breed's input. 
 
-*   **[factory-agent](chains/factory-agent/)**: Executes **52 breeds** sequentially in a single cryptographic chain (`00-abductive_ibe` to `51-version_space`). Each stage's output is cryptographically bound to the next stage by injecting the `prior_stage_hash` (formatted as `f"{prev_breed}:{prev_output_hash}"`) into the next breed's facts array.
+*   **[factory-agent](chains/factory-agent/)**: Executes **55 breeds** sequentially in a single cryptographic chain (`00-abductive_ibe` to `54-ocpm_route_discoverer`). Each stage's output is cryptographically bound to the next stage by injecting the `prior_stage_hash` (formatted as `f"{prev_breed}:{prev_output_hash}"`) into the next breed's facts array.
 
 ## Live Output Hashes (v26.6.10)
 
