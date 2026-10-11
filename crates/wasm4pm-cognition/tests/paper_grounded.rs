@@ -630,14 +630,16 @@ fn soar_paper_grounded() {
 
             // Paper-expected: op-move-blank-up selected via "best" preference
             let exp = &json["expected"];
-            if let Some(expected_op) = exp.get("selected_operator").and_then(|v| v.as_str()) {
-                assert_eq!(
-                    output.selected.as_deref(),
-                    Some(expected_op),
-                    "SOAR must select '{}' per Laird et al. 1987 Section 2.3 preference resolution",
-                    expected_op
-                );
-            }
+            let expected_op = exp
+                .get("selected_operator")
+                .and_then(|v| v.as_str())
+                .expect("soar.json expected.selected_operator is mandatory — a fixture without it cannot ground the test");
+            assert_eq!(
+                output.selected.as_deref(),
+                Some(expected_op),
+                "SOAR must select '{}' per Laird et al. 1987 Section 2.3 preference resolution",
+                expected_op
+            );
         }
     }
 }
@@ -903,18 +905,20 @@ fn hearsay_paper_grounded() {
     // KSARs actually pop-and-fire for this exact fact/rule set), not the
     // original paper's own hand-walked narrative step numbering (which the
     // fixture's `note` field states separately and does not assert here).
-    if let Some(expected_step_count) = exp.get("step_count").and_then(|v| v.as_u64()) {
+    let expected_step_count = exp
+        .get("step_count")
+        .and_then(|v| v.as_u64())
+        .expect("hearsay.json expected.step_count is mandatory — a fixture without it cannot ground the test");
         let step_count = output
             .facts
             .iter()
             .find(|f| f.key == "step_count")
             .and_then(|f| f.value.parse::<u64>().ok())
             .expect("Hearsay output must surface a real, parseable step_count fact");
-        assert_eq!(
-            step_count, expected_step_count,
-            "Hearsay's real firing count must match the fixture's expected.step_count"
-        );
-    }
+    assert_eq!(
+        step_count, expected_step_count,
+        "Hearsay's real firing count must match the fixture's expected.step_count"
+    );
 }
 
 // ============================================================================
@@ -3063,14 +3067,15 @@ fn clp_paper_grounded() {
                 output.explanation
             );
 
-            // Verify zero-backtrack behavior: propagation alone solves the constraints.
-            let backtrack_count = output
+            // Verify zero-backtrack behavior: propagation alone solves the constraints
+            // (no backtrack vocab anywhere in the new trace contract).
+            let backtrack_kinds = output
                 .inference_trace
                 .iter()
-                .filter(|t| t.kind == "clp-backtrack")
+                .filter(|t| t.kind.contains("backtrack"))
                 .count();
             assert_eq!(
-                backtrack_count, 0,
+                backtrack_kinds, 0,
                 "clp must solve with zero backtracks (Jaffar & Lassez 1987, p.113)"
             );
         }
@@ -3749,7 +3754,7 @@ fn mdp_paper_grounded() {
             .expect("policy action must be string");
         let policy_contains = policy_step
             .detail
-            .contains(&format!("{}:{}", state_name, expected_action_str));
+            .contains(&format!("{} -> {}", state_name, expected_action_str));
         assert!(
             policy_contains,
             "MDP policy must include action '{}' for state '{}' (Bellman optimal policy extraction)",

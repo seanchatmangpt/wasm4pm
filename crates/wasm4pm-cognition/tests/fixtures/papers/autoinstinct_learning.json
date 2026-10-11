@@ -1,7 +1,8 @@
 {
   "breed": "autoinstinct_learning",
   "provenance": {
-    "paper": "/Users/sac/Documents/Papers/AI_LLM/Sussman-1973-HACKER-MIT-AITR-297.pdf",
+    "paper": "Sussman 1973, HACKER (MIT AI TR-297) — local library PDF, untraceable from fresh clone",
+    "paper_trace": "unavailable-from-fresh-clone",
     "citation": "Sussman, Gerald Jay. 'A Computational Model of Skill Acquisition.' MIT AI TR-297, 1973. The HACKER planner represents curriculum acquisition as a goal-atom state: each section is a goal atom; an already-mastered section appears as a matching initial-state fact (identity-matched by predicate=value, never by position).",
     "locus": "Chapter II, Sections 1-5: five Scenario curriculum sections as goals; two completed sections (CLEARTOP, bottom-up ordering) as identity-matched initial-state facts.",
     "extraction": "adapted",
@@ -10,18 +11,44 @@
   "input": {
     "intent": "hacker-curriculum-planning",
     "facts": [
-      {"key": "master", "value": "section-1-cleartop"},
-      {"key": "master", "value": "section-2-bottom-up-ordering"}
+      {
+        "key": "master",
+        "value": "section-1-cleartop"
+      },
+      {
+        "key": "master",
+        "value": "section-2-bottom-up-ordering"
+      }
     ],
     "candidates": [],
     "rules": [],
     "cases": [],
     "goals": [
-      {"id": "g0", "predicate": "master", "value": "section-1-cleartop"},
-      {"id": "g1", "predicate": "master", "value": "section-2-bottom-up-ordering"},
-      {"id": "g2", "predicate": "master", "value": "section-3-space-allocation-compact"},
-      {"id": "g3", "predicate": "master", "value": "section-4-space-allocation-flush-ordering"},
-      {"id": "g4", "predicate": "master", "value": "section-5-protection-constraints"}
+      {
+        "id": "g0",
+        "predicate": "master",
+        "value": "section-1-cleartop"
+      },
+      {
+        "id": "g1",
+        "predicate": "master",
+        "value": "section-2-bottom-up-ordering"
+      },
+      {
+        "id": "g2",
+        "predicate": "master",
+        "value": "section-3-space-allocation-compact"
+      },
+      {
+        "id": "g3",
+        "predicate": "master",
+        "value": "section-4-space-allocation-flush-ordering"
+      },
+      {
+        "id": "g4",
+        "predicate": "master",
+        "value": "section-5-protection-constraints"
+      }
     ],
     "state": []
   },
