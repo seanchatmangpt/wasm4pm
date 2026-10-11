@@ -188,9 +188,66 @@ fn fire_invisible_bitmask(
     }
 }
 
+/// Shared invisible-transition firing for the Vec marking path — the exact
+/// analog of [`fire_invisible_bitmask`] (same fixpoint, same call sites:
+/// after initial-marking load and after every visible event). Invisible
+/// firings do not touch consumed/produced/missing counters in either path.
+fn fire_invisible_vec(
+    invisible_indices: &[usize],
+    transition_inputs: &HashMap<String, Vec<(String, usize)>>,
+    transition_outputs: &HashMap<String, Vec<(String, usize)>>,
+    place_idx: &HashMap<String, usize>,
+    marking: &mut [usize],
+) {
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &i in invisible_indices {
+            let tid = i.to_string();
+            let inputs = transition_inputs.get(&tid);
+            let enabled = inputs.map_or(true, |ins| {
+                ins.iter().all(|(place_id, weight)| {
+                    place_idx
+                        .get(place_id)
+                        .map_or(false, |&idx| marking[idx] >= *weight)
+                })
+            });
+            if enabled {
+                if let Some(ins) = inputs {
+                    for (place_id, weight) in ins {
+                        if let Some(&idx) = place_idx.get(place_id) {
+                            marking[idx] -= weight;
+                        }
+                    }
+                }
+                if let Some(outs) = transition_outputs.get(&tid) {
+                    for (place_id, weight) in outs {
+                        if let Some(&idx) = place_idx.get(place_id) {
+                            marking[idx] += weight;
+                        }
+                    }
+                }
+                changed = true;
+                break;
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Core replay logic (shared by token_replay_pure and check_token_based_replay)
 // ---------------------------------------------------------------------------
+
+/// Engine eligibility: the u64 bitmask fast path is used only when every
+/// place is representable as at most one token bit — ≤64 places, unit arc
+/// weights, single-token initial marking. Otherwise the weight-aware Vec
+/// engine runs. Single source of truth for both the replay routing and the
+/// `"engine"` field in the WASM payload.
+fn uses_bitmask_engine(petri_net: &PetriNet) -> bool {
+    petri_net.places.len() <= 64
+        && petri_net.arcs.iter().all(|a| a.weight.unwrap_or(1) == 1)
+        && petri_net.initial_marking.values().all(|&c| c <= 1)
+}
 
 fn replay_log(
     log: &EventLog,
@@ -215,8 +272,11 @@ fn replay_log(
         }
     }
 
-    // Fix D — u64 bitmask fast path for ≤64 places
-    let use_bitmask = petri_net.places.len() <= 64;
+    // Fix D — u64 bitmask fast path: ≤64 places AND unit arc weights AND
+    // single-token initial marking. Nets with non-unit weights or multi-token
+    // initial markings cannot be represented faithfully at 1 bit/place and
+    // are routed to the Vec path (pm4py-faithful weight-aware accounting).
+    let use_bitmask = uses_bitmask_engine(petri_net);
 
     for (case_id, trace) in log.traces.iter().enumerate() {
         let mut deviations: Vec<TokenReplayDeviation> = Vec::new();
@@ -227,13 +287,7 @@ fn replay_log(
         // ---- bitmask path ----
         if use_bitmask {
             let mut marking: u64 = 0u64;
-            // Load initial marking into bitmask (each place holds 0 or 1 token for
-            // the bitmask path; multi-token places fall back via the Vec path above).
-            // We only use the bitmask when every initial count is ≤ 1.
-            let all_single = petri_net.initial_marking.values().all(|&c| c <= 1)
-                && petri_net.arcs.iter().all(|a| a.weight.unwrap_or(1) == 1);
-
-            if all_single {
+            {
                 for (place_id, &count) in &petri_net.initial_marking {
                     if count == 1 {
                         if let Some(&idx) = lookup.place_idx.get(place_id) {
@@ -384,11 +438,18 @@ fn replay_log(
                 });
                 continue; // next trace
             }
-            // fall through to Vec path if not all_single
+            // (use_bitmask nets always take the bitmask branch above)
         }
 
         // ---- Vec path (general case) ----
         let mut current_marking: Vec<usize> = initial_vec.clone();
+        fire_invisible_vec(
+            &lookup.invisible_indices,
+            &lookup.transition_inputs,
+            &lookup.transition_outputs,
+            &lookup.place_idx,
+            &mut current_marking,
+        );
 
         for (event_idx, event) in trace.events.iter().enumerate() {
             let activity = event
@@ -484,6 +545,15 @@ fn replay_log(
                     }
                 }
             }
+
+            // Same invisible-transition fixpoint as the bitmask path.
+            fire_invisible_vec(
+                &lookup.invisible_indices,
+                &lookup.transition_inputs,
+                &lookup.transition_outputs,
+                &lookup.place_idx,
+                &mut current_marking,
+            );
         }
 
         let tokens_remaining: usize = current_marking.iter().sum();
@@ -591,7 +661,21 @@ pub fn check_token_based_replay(
     // Perform conformance using borrowed EventLog — no clone.
     get_or_init_state().with_event_log(eventlog_handle, |log| {
         let result = replay_log(log, &petri_net_cloned, activity_key, &lookup);
-        to_js_str(&result)
+        // Honesty field: which replay engine actually ran. `bitmask` (u64
+        // fast path) only when ≤64 places, unit arc weights, and single-token
+        // initial marking; otherwise the weight-aware `vec` engine. Both now
+        // share invisible-transition firing semantics.
+        let engine = if uses_bitmask_engine(&petri_net_cloned) {
+            "bitmask"
+        } else {
+            "vec"
+        };
+        let mut value =
+            serde_json::to_value(&result).map_err(|e| crate::error::js_val(&e.to_string()))?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("engine".to_string(), serde_json::json!(engine));
+        }
+        to_js_str(&value)
     })
 }
 

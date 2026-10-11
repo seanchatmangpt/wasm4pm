@@ -338,9 +338,11 @@ fn quality_ilp_internal_consistency() {
     );
 
     // F-measure should be positive when fitness and precision are positive
-    if reported_fitness + reported_precision > 0.001 {
+    // (mirrors the standard F1 formula now used in ilp_discovery.rs — the
+    // old 0.001-smoothed variant inflated the value).
+    if reported_fitness + reported_precision > 0.0 {
         let f_measure = 2.0 * (reported_fitness * reported_precision)
-            / (reported_fitness + reported_precision + 0.001);
+            / (reported_fitness + reported_precision);
         assert!(
             f_measure > 0.0,
             "F-measure {:.4} is zero despite positive fitness and precision",
