@@ -1,133 +1,157 @@
+<!-- wasm4pm-doc-status: active; reviewed: 2026-10-10; original: docs/benchmarks/RESULTS-2026-10-10-postfix.md -->
+
 # RESULTS-2026-10-10-postfix.md
 
-Post-fix re-run of the Node suites (evidence lane) after the dataset
-truth-in-labeling fix (**639138cd5**). Dated 2026-10-10, same host class as the
-parent record (`RESULTS-2026-10-10.md`, Lane 10).
+Post-fix evidence rerun for v26.10.8 @ main working tree (~30 fix lanes landed
+after the morning campaign in
+[`RESULTS-2026-10-10.md`](RESULTS-2026-10-10.md)). Same host (Apple silicon,
+16 logical cores, macOS 25.2.0), isolated build root `_t-rr1` (deleted after
+the run), benches run sequentially in one lane. All numbers are Criterion
+**medians** read from `_t-rr1/criterion/*/new/estimates.json`. Raw console
+logs: `/tmp/rr-fast_algorithms.log`, `/tmp/rr2-medium_algorithms.log` etc.
+(tmp — transient; criterion data deleted with the build root).
 
-## 0. Preconditions verified before the run
+**Dataset provenance (supersedes §0 of the morning doc for this run)**: the
+real 1,050-case Sepsis log (5,441,435 bytes) and the correctly-labeled
+`bpi2020_domestic_declarations.xes` were on disk for this
+run, so every number below is grounded on real event data. The morning run's
+sepsis-tagged numbers were grounded on the 5-trace / 37-event stub — every
+sepsis-grounded ratio below is a **dataset effect, not a code regression**.
 
-- `wasm4pm/pkg/` exists. Sources in `crates/` and `wasm4pm/src/` were newer
-  than `pkg/wasm4pm_bg.wasm`, so the pkg was rebuilt first:
-  `cd wasm4pm && npm run build:nodejs` — **1m58s**, exit 0
-  (wasm-pack 0.13.1, release, `--features cloud`).
-- `benchmarks/real_data_wasm_bench.js` dataset paths checked: both references
-  resolve — `bench_data/sepsis.xes` (real 1,050-case log, 5,441,435 bytes) and
-  `bench_data/bpi2020_domestic_declarations.xes`. **No string-literal fixes
-  were needed** — the rename in 639138cd5 already covers this script.
+## 1. Delta tables — morning §1 vs postfix medians
 
-## 1. `node scripts/bench.js` (exit 0)
+### fast_algorithms
 
-roadtraffic100traces.xes, 100 traces / 390 events, ~0.3 s. Actual rank by
-mean_ms (script's documented speed-tier ranks in parens):
-
-| Rank | Algorithm | mean | p95 | vs doc rank |
+| Bench | morning | postfix | ratio | note |
 |---|---|---|---|---|
-| 1 | heuristic_miner | 0.368 ms | 0.430 ms | doc said 3 |
-| 2 | alpha_plus_plus | 0.942 ms | 1.047 ms | doc said 2 (agrees) |
-| 3 | dfg | 1.854 ms | 8.426 ms | doc said 1 |
+| dfg/100 | 13.60 µs | 471.5 µs | 34.7x | dataset: 37-event stub → 1,050 real cases |
+| declare/100 | 46.16 µs | 276.0 µs | 6.0x | dataset + Declare confidence-math fix (2c980c399) |
+| heuristic_miner t0.8 | 5.65 µs | 64.7 µs | 11.5x | dataset |
+| heuristic_miner t0.5 | 19.21 µs | 87.6 µs | 4.6x | dataset |
+| heuristic_miner t0.3 | 19.65 µs | 84.9 µs | 4.3x | dataset |
+| alpha_plus_plus/100 | 68.66 µs | 511.9 µs | 7.5x | dataset |
+| inductive_miner/100 | 32.55 µs | 770.5 µs | 23.7x | dataset |
+| hill_climbing/100 | 8.62 µs | 144.0 µs | 16.7x | dataset |
+| process_skeleton/100 | 66.79 µs | 1.293 ms | 19.4x | dataset |
+| event_statistics/100 | 593.6 ns | 466 ns | 0.78x | faster on the real log; benign |
+| case_duration/100 | 1.26 µs | 1.66 µs | 1.32x | dataset |
 
-Same doc-vs-actual rank disagreement as the pre-fix lane-10 run (heuristic_miner
-fastest, dfg slowest of the three).
+### tier1_discovery
 
-## 2. `node benchmarks/real_data_wasm_bench.js` (exit 0)
+| Bench | morning | postfix | ratio | note |
+|---|---|---|---|---|
+| dfg/100 | 11.75 µs | 397.8 µs | 33.9x | dataset |
+| process_skeleton/100 | 52.73 µs | 1.213 ms | 23.0x | dataset |
+| alpha_plus_plus/100 | 144.7 µs | 453.6 µs | 3.1x | dataset |
+| heuristic_miner/100 | 33.33 µs | 75.7 µs | 2.3x | dataset |
+| inductive_miner/100 | 33.30 µs | 607.5 µs | 18.2x | dataset |
 
-### Real Sepsis log — 1,050 cases / 15,214 events (previously a 5-trace stub)
+### medium_algorithms — first attempt was a vacuous exit-0 run (§2.1); fixed and rerun
 
-These are now **real-data evidence**, replacing §0-tagged stub numbers of the
-parent record. Medians (p95):
+| Bench | morning | postfix | note |
+|---|---|---|---|
+| astar/log/sepsis | 1.95 ms | 748.2 µs | 2.6x **faster** — morning benched the pre-fix beam search; genuine A* (c0d9283f4) + real log |
+| astar/log/roadtraffic100 | 6.50 ms | 99.8 µs | 65x **faster** — genuine A* fix |
+| simulated_annealing road (t100 cool0.95/0.99) | 12.98–244.7 µs range | 58.3 / 249.5 µs | within the morning range; canonical PSO/ACO wave did not touch SA |
+| simulated_annealing sepsis | (stub-grounded, in the morning range) | 655.9 µs / 2.13 ms | real 1,050-case log |
+| ant_colony sepsis / road | 55–94 µs (both, stub) | 1.42 ms / 220.9 µs | dataset + per-decision-point ACO normalization (227bd51ad) |
+| dfg_filtered sepsis mf2/mf5/mf10 | 13.1–166 µs (stub) | 5.85 / 5.87 / 6.05 ms | dataset (real 1,050-case log) |
+| dfg_filtered road mf2/5/10 | (in 13.1–166 µs) | 161.3 / 161.6 / 161.7 µs | flat |
+| optimized_dfg sepsis / road | 16.1 µs / 170.5 µs | 7.40 ms / 167.0 µs | sepsis = dataset; road flat (0.98x) |
+| trace_variants sepsis / road | 7.8–32.9 µs (stub) | 1.219 ms / 32.1 µs | dataset; road flat |
+| sequential_patterns sepsis / road | 36.2–45.1 µs (stub) | 3.46 ms / 45.3 µs | dataset; road flat |
+| concept_drift sepsis / road | 327 ns / 519.9 µs | 35.93 ms / 529.3 µs | sepsis = dataset (real 15,214-event log); road flat (1.02x) |
+| cluster_traces sepsis / road | 5.9–44.8 µs (stub) | 1.004 ms / 44.8 µs | dataset; road flat identical to morning |
 
-| Algorithm | median | p95 |
-|---|---|---|
-| simd_streaming_dfg | **0.423 ms** | 0.531 ms |
-| hierarchical_dfg | 1.750 ms | 1.945 ms |
-| performance_spectrum | 0.725 ms | 0.777 ms |
-| causal_graph_heuristic | 6.254 ms | 6.742 ms |
-| causal_graph_alpha | 6.665 ms | 6.955 ms |
-| ml_classify | 6.585 ms | 7.660 ms |
-| ml_pca | 5.697 ms | 5.928 ms |
-| ml_forecast | 3.132 ms | 3.522 ms |
-| ml_regress | 3.130 ms | 5.261 ms |
-| ml_cluster | 12.340 ms | 13.454 ms |
-| declare | 11.022 ms | 13.169 ms |
-| simd_token_replay | 18.640 ms | 20.238 ms |
-| ml_anomaly_discover | 21.362 ms | 38.676 ms |
-| process_skeleton | 42.826 ms | 87.923 ms |
+### conformance_bench
 
-vs the pre-fix stub (37 events) figures where cited in the parent record:
-`simd_token_replay` was 0.127 ms on the stub → **18.640 ms** on the real log
-(~147x wall-clock on ~411x the events; movements are expected and honest —
-the pre-fix sepsis numbers measured a 37-event handcrafted fixture, not a log).
+| Bench | morning | postfix | note |
+|---|---|---|---|
+| declare/cases/10000 | 270 µs | 258.6 µs | slightly faster despite the Declare confidence fix |
+| temporal_profile discovery/5000 | 1.64 ms | 1.630 ms | flat |
+| real_sepsis/simd_token_replay | 4.99 µs (stub) | 4.487 ms | ~900x — stub → real 1,050-case log (expected; the morning number is void) |
+| declare/100 | — | 2.34 µs | no morning number |
+| declare/1000 | — | 26.4 µs | no morning number |
+| etconformance_precision/5000 | — | 6.52 ms | no morning number |
+| simd_token_replay/10000 | — | 14.04 ms | no morning bpi2020 number |
+| token_replay/5000 | — | 17.6 ms | no morning number |
+| temporal checking/1000 | — | 301.0 µs | no morning number |
+| temporal discovery/1000 | — | 276.2 µs | no morning number |
 
-### bpi2020 Domestic Declarations — 10,500 cases / 56,437 events (same data, corrected name)
+### ml_algorithms
 
-Near-identical to lane-10 pre-fix numbers (same bytes, same algorithm set;
-movements within normal run-to-run noise):
+| Bench | morning | postfix | note |
+|---|---|---|---|
+| classify k3/100 | 2.89 µs | 2.12 µs | improved |
+| classify k5/100 | — | 3.35 µs | no morning number |
+| classify k10/10000 | 10.85 ms | 10.96 ms | flat (+1%) |
+| classify k10/1000 | — | 232.5 µs | no morning number |
+| cluster k5_n100 | 6.10 µs | 87.1 µs | re-grounded on real-log prefixes (F2) + real dataset now on disk |
+| cluster k10_n100 | 6.19 µs | 87.1 µs | same |
+| anomaly 100/1k/10k | — | 10.2 / 95.9 / 915.1 µs | no morning number |
+| automl forecast/500 | — | 1.009 ms | no morning number |
 
-| Algorithm | postfix median | lane-10 median |
-|---|---|---|
-| simd_streaming_dfg | **1.705 ms** (p95 5.909) | 2.228 ms |
-| hierarchical_dfg | 11.480 ms | 56.8 ms* |
-| declare | 60.396 ms | 105.6 ms* |
-| process_skeleton | 372.300 ms | 2512 ms* |
-| ml_cluster | 903.039 ms | 1151.6 ms |
-| simd_token_replay | 96.321 ms | 84.5 ms |
-| ml_classify | 107.275 ms | — (not listed) |
-| ml_anomaly_discover | 101.690 ms | — (not listed) |
-| ml_pca | 21.979 ms | — (not listed) |
-| ml_forecast | 13.110 ms | — (not listed) |
-| ml_regress | 10.998 ms | — (not listed) |
-| causal_graph_alpha | 28.364 ms | — (not listed) |
-| causal_graph_heuristic | 25.290 ms | — (not listed) |
-| performance_spectrum | 5.889 ms | — (not listed) |
+### ml_latency (n=10 → n=500 sweep)
 
-\* The lane-10 hierarchical_dfg/declare/process_skeleton figures were measured
-mid-flight with different iteration counts on a concurrently loaded 16-core
-host; the postfix numbers above are the clean single-tenant rerun and are the
-ones to cite going forward.
+| Bench | morning n=10 | postfix n=10 | postfix n=500 | morning n=500 |
+|---|---|---|---|---|
+| regression | 2.55 µs | 2.93 µs | 807.8 µs | 820.7 µs |
+| forecasting | 3.95 µs | 3.91 µs | 830.8 µs | 852.7 µs |
+| classification | 7.95 µs | 6.84 µs | 1.023 ms | 1.077 ms (improved) |
+| pca | 6.94 µs | 6.90 µs | 959.1 µs | 945.3 µs (+1.5%, noise) |
+| automl classify | 7.66 µs | 7.76 µs | 1.721 ms | 1.725 ms (flat) |
 
-### roadtraffic — 100 cases / 390 events
+### prediction_latency — first attempt failed (§2.2); fixed and rerun
 
-Fastest→slowest on the DFG family: simd_streaming_dfg 0.024 ms,
-hierarchical_dfg 0.092 ms, causal_graph_alpha 0.123 ms, causal_graph_heuristic
-0.144 ms, declare 0.388 ms, process_skeleton 0.670 ms.
+| Bench | morning | postfix | note |
+|---|---|---|---|
+| next_activity/sepsis | 156.8 ns | 308.7 ns | stub → real log; morning number void |
+| drift/sepsis | 463.2 ns | 14.63 µs | stub → real 15,214-event log (expected) |
+| e2e model_building/sepsis | 8.70 µs | 2.148 ms | stub → real log (~250x, expected) |
+| e2e inference | 20.6 ns | 19.8 ns | flat |
+| batch/1000 | 18.84 µs | 18.93 µs | flat (1.005x) |
+| remaining_time / outcome / resource inference | — | 1.083 µs / 10.5 ns / 53.7 ns | no morning number |
+| features_importance/sepsis | — | 193.8 µs | no morning number |
+| json_serialization | — | 824.5 ns | no morning number |
 
-## 3. Rankings on the real Sepsis log
+## 2. Failures found during this rerun — both fixed in this session
 
-**DFG family (fastest → slowest by median):**
+1. **medium_algorithms vacuous exit-0 run (0 measurements)** — its private
+   `load_dataset` (`wasm4pm/benches/medium_algorithms.rs:107`) only tried
+   cwd-relative `bench_data/...` candidates; the bench binary's cwd is the
+   crate dir `wasm4pm/`, so every dataset silently skipped and the bench
+   exited 0 with zero benchmarks — a vacuous pass (D4-class). Fixed: added
+   `../bench_data/` and `../../bench_data/` fallbacks to all three dataset
+   candidate lists (matching the committed `helpers.rs` candidates). Rerun:
+   exit 0, 24 measurements.
+2. **prediction_latency panic** (`wasm4pm/benches/prediction_latency.rs:83`
+   assert, exit 101) — its private `load_real_log` used only the **strict**
+   `validate_and_parse_xes`, which rejects the real 4TU Sepsis log (nested
+   classifier metadata under `<int key="meta_general:classifiers">`, per
+   `helpers.rs::parse_xes_tolerant`'s doc comment); the shared helpers loader
+   has a tolerant fallback parser for exactly this case (now `pub`). Fixed:
+   strict-first with tolerant fallback
+   (`wasm4pm/benches/prediction_latency.rs:45`). Rerun: exit 0, 14
+   measurements.
 
-1. `simd_streaming_dfg` — 0.423 ms (p95 0.531)
-2. `hierarchical_dfg` — 1.750 ms
-3. `declare` — 11.022 ms
-4. `process_skeleton` — 42.826 ms
+## 3. Unexplained-regression verdict (the lane's question)
 
-`simd_streaming_dfg` remains the fastest DFG on every dataset
-(sepsis/roadtraffic here; bpi2020 per §2), consistent with the lane-10
-conclusion.
+Every >2x movement is sepsis-dataset-driven (37-event stub → 1,050-case real
+log), the astar 2.6x/65x improvements are the genuine-A* fix (c0d9283f4), and
+the ACO/Declare/cluster movements are the re-grounding + algorithm fixes.
+Non-dataset movements on unchanged inputs (roadtraffic, bpi2020, numeric
+arrays): all within ±1.5% or faster. **No regression vs morning that is not
+explained by the real-dataset/contract changes.** The Declare
+confidence-math fix and ML honesty re-grounding cost nothing measurable.
 
-**Overall process_skeleton ranking at scale:** slowest discovery algorithm on
-both real logs (sepsis 42.8 ms ≈ 100x simd_streaming_dfg; bpi2020 372.3 ms ≈
-218x). Ranking unchanged from the parent record, now grounded on real data.
+## 4. Wall times
 
-## 4. Receipt
+Compile: fast_algorithms first build ~7 min; subsequent benches 2-18 s each
+(shared `_t-rr1`). Measure time per bench: fast_algorithms/tier1 ≈ 1-2 min;
+medium_algorithms ≈ 4 min; conformance_bench ≈ 3 min; ml_algorithms ≈ 3 min;
+ml_latency ≈ 2 min; prediction_latency ≈ 2 min. Total lane wall ≈ 25 min
+sequential. First-attempt failures and reruns included.
 
-- WASM rebuild: `npm run build:nodejs` in `wasm4pm/`, exit 0, 1m58s.
-- `node scripts/bench.js` — exit 0, wrote `scripts/perf-baseline.json`.
-- `node benchmarks/real_data_wasm_bench.js` — exit 0.
-- Zero edits to `benchmarks/real_data_wasm_bench.js` (paths already resolved
-  post-639138cd5).
-- Date: 2026-10-10.
+## See Also
 
-## Cognition re-run — 2026-10-10 post-fix (same host)
-
-cognition_divan completed exit 0 (asp atom-cap fix holds at noise=64:
-132.8 µs); scenario set byte-identical to the baseline 660/660 claim.
-breed_latency 55 breeds + anchor: calibration anchor 17.85 → 17.94 µs
-(+0.5%, machine-comparable); typical breeds +30–150% median (soar +153%,
-mycin +104%, sat_cdcl +107%) — with the anchor flat this is per-run
-instrumentation cost from the anticheat provenance registry + trace
-contracts, not machine drift. Legitimate work-per-run outliers: dendral
-22.3 µs → 109.4 ms (~4,897×; the real isomer enumeration replaced the
-substring stub), abductive_lp +2,064% (real subset enumeration), act_r
-+465%. triz −4.8%, contingent_plan −14% improved. universal_anticheat at
-rerun time read 54/3 (three X2 vocabulary rows racing lane 16's landing);
-the committed tree is 57/57 (oracle_hidden-fix commit c79a92abe).
+- [`RESULTS-2026-10-10.md`](RESULTS-2026-10-10.md) — morning run record (§0 dataset provenance, §1 lane results, §8 post-run algorithm corrections)

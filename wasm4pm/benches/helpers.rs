@@ -238,7 +238,7 @@ pub fn resolve_real_log_path(candidates: &[&str]) -> usize {
 /// parser rejects a real-world export (e.g. the 4TU Sepsis log ships nested
 /// classifier metadata under `<int key="meta_general:classifiers">`, which the
 /// strict parser refuses because its `<string>` children are not self-closing).
-fn parse_xes_tolerant(content: &str) -> EventLog {
+pub fn parse_xes_tolerant(content: &str) -> EventLog {
     use std::collections::BTreeMap;
     use wasm4pm::models::{AttributeValue, Event, Trace};
     let mut log = EventLog::new();
