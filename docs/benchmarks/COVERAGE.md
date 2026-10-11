@@ -50,9 +50,8 @@ across input sizes); **BB** = uses `black_box` (optimizer cannot elide work);
 | medium_algorithms | TP | synthetic | |
 | slow_algorithms | TP | synthetic | |
 | analytics | TP | synthetic | lacks `black_box` (gap) |
-| conformance | TP | synthetic | |
-| conformance_bench | TP + BB | synthetic | |
-| ml_algorithms | TP + BB | synthetic | |
+| conformance_bench | TP + BB | **yes** | re-grounded on real `bench_data/` logs (76ca04ac5); synthetic fallback panics (TPS) |
+| ml_algorithms | TP + BB | **yes** | cluster group re-grounded on real log prefixes (76ca04ac5) |
 | ml_latency | BB | synthetic | latency-only, no Throughput |
 | ml_streaming_sim_bench | TP | synthetic | |
 | streaming_algorithms | TP | synthetic | |
@@ -103,12 +102,13 @@ the trustworthy path: coverage is evidence-derived, not hand-maintained.
 ## Remaining gaps (prioritized)
 
 1. **Synthetic-only grounding for most discovery/conformance benches.** Only
-   3 wasm4pm benches (`real_data_bench`, `autonomic_real_data_bench`,
-   `native_api_bench`) read `bench_data/` logs (sepsis, BPI2017/2020, road
-   traffic, OCEL2.0). The discovery/conformance/ML benches use generated logs,
-   so reported numbers are not grounded in published-dataset behaviour. Highest
-   value follow-up: add a `bench_data`-fed variant to `fast_algorithms`,
-   `conformance_bench`, and `extended_discovery`.
+   5 wasm4pm benches (`real_data_bench`, `autonomic_real_data_bench`,
+   `native_api_bench`, `conformance_bench`, `ml_algorithms`) read
+   `bench_data/` logs (sepsis, BPI2017/2020, road traffic, OCEL2.0); the
+   latter two were re-grounded from synthetic on 2026-10-10 (76ca04ac5). The
+   remaining discovery/ML benches use generated logs, so reported numbers are
+   not grounded in published-dataset behaviour. Highest value follow-up: add a
+   `bench_data`-fed variant to `fast_algorithms` and `extended_discovery`.
 2. **`native_api_bench` reports Throughput but no `black_box`** on real-data
    workloads — results may be partially elided. Add `black_box` around inputs.
 3. **`analytics` and `ocel_export` lack `black_box`** despite Throughput.

@@ -99,7 +99,7 @@ Discovery/mining: `fast_algorithms` (<50ms/call), `medium_algorithms`
 (no WASM boundary), `gall_process_portability` (POWL→DFA→WASM lowering,
 ≥5x regression bound at n=10000).
 
-Conformance/OCEL: `conformance` + `conformance_bench` (token replay, SIMD
+Conformance/OCEL: `conformance_bench` (token replay, SIMD
 replay, ETConformance, DECLARE, temporal profiles), `self_conformance`,
 `ocel_flattening` (1:1/1:N/M:N loss), `ocel_export`, `parser_bench` (XES
 parsing), `cognition_infeasible` (autodiscovered, not registered).
@@ -179,29 +179,42 @@ Cargo-native governance over Criterion output (`target/criterion/`):
 ## 6. Datasets
 
 `bench_data/` + `bench_data/README.md`: BPI2020, Sepsis, BPI2013, road-traffic
-tiers with DOIs; `make bench-data` downloads. Known on-disk drift: `sepsis.xes`
-appears truncated vs the README's stated case/event counts, a `sepsis.xes.part`
-leftover exists, and several Tier-1/2/3 files named in the README are not
-present. Known-golden fixtures also live in `wasm4pm/bench_data/` for the Rust
+tiers with DOIs; `make bench-data` downloads. Dataset labeling was corrected
+and the downloader hardened on 2026-10-10 (639138cd5): the real 1,050-case
+`sepsis.xes` is restored (the 5-trace stub is kept as
+`bench_data/sepsis_stub_5traces.xes`), `bpi2020_travel` was renamed to
+`bpi2020_domestic_declarations`, and downloads now validate HTTP status,
+minimum size, content sniff and optional sha256. Several Tier-1/2/3 files
+named in the README remain absent — see `bench_data/MISSING-DATASETS.md`.
+Known-golden fixtures also live in `wasm4pm/bench_data/` for the Rust
 benches.
 
 ## 7. Known gaps (as of 2026-10-10)
 
-Findings D1–D19 with full evidence and the 2026-10-10 run record live in
+Findings D1–D19 with full evidence, per-finding status, and the 2026-10-10 run
+record live in
 [`docs/benchmarks/RESULTS-2026-10-10.md`](../benchmarks/RESULTS-2026-10-10.md).
+Pruned from this list as fixed: dataset poisoning (D1–D3, 639138cd5), bench-tools
+gate evasions (D4–D6, 07d79cef9/512b05086), dead bench + dead apps regression
+gate (D13/D16 partial, e7dc95ced). Still genuinely open:
 
-- No current headline report: the flagship characterisation is pinned to
-  v26.6.9, the release latency capture to v26.7.1; v26.10.8 numbers exist only
-  as raw regression JSON.
 - `.wasm4pm/benchmarks/baselines/main-latest.json` — the baseline the
   documented `regress` gate reads — does not exist; the gate cannot run as
-  written until a `just bench-receipt` run on clean main recreates it.
+  written until a `just bench-receipt` run on clean main recreates it (D7).
+  Same for `REPORT.md`/`report.csv` and the receipt ledger.
+- No current headline report: the flagship characterisation is pinned to
+  v26.6.9, the release latency capture to v26.7.1; v26.10.8 numbers live in
+  the run record + raw regression JSON.
 - `results/` frozen at April/July 2026; `BENCHMARK_SUMMARY.txt` predates four
   minor releases.
 - `docs/primitives/08-BENCHMARK-GATES.md` cites an undated "32 APIs with zero
   benchmark coverage" audit of unknown status.
 - `templates/benchmarks-reference.njk` references `benchmark_500.xes`, absent
   from `bench_data/`.
+- `benchmarks/adversarial/` sits outside the pnpm workspace; SUMMARY.md
+  contradicts the registry (D14). CI never runs `bench-tools regress` (D8).
+  320 tracked tsc build outputs still need `git rm --cached` (D15, partial:
+  e7dc95ced gitignored + listed them).
 
 ## See Also
 
