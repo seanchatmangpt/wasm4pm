@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: README.md; source-sha256: 1a81394bdf1c4e82b8cf7e6b5cc9850ccbb506cb03541f1769dba2d0be48c34d; reason: path-local authority or entrypoint -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: README.md; source-sha256: 12bcd7164cbe75a038b68476aa8c9b76edce5c924dc0565a6ca66a849515f9fb; reason: path-local authority or entrypoint -->
 
 # wasm4pm
 
@@ -51,7 +51,9 @@ wpm model discover data/small-example.xes
 wpm help algorithms
 ```
 
-Do not infer the number or standing of algorithms from this README. Query the current CLI and inspect the versioned reachability and behavior evidence for release claims.
+Do not infer the number or standing of algorithms from this README. The generated registry is the count authority: [`docs/reference/algorithms.md`](docs/reference/algorithms.md) (60 registered, regenerate with `ggen sync`). Query the current CLI and inspect the versioned reachability and behavior evidence for release claims.
+
+Conformance checking implements the token-replay and alignment formulas per Rozinat & van der Aalst; published-formula agreement is evidenced by the reference harness in [`scripts/pm4py-parity/`](scripts/pm4py-parity/) (reference numbers in `parity-report.md`). External tool parity is not yet claimed — the parity investigation is open.
 
 ### Execute and replay an object-centric session
 
