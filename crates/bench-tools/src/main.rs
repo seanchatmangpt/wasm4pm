@@ -77,6 +77,20 @@ fn ledger_path() -> PathBuf {
         .join("ledger.jsonl")
 }
 
+/// Parse the append-only ledger into its valid entries (lines that are JSON
+/// objects carrying a `receipt_hash`). Missing or corrupt file → empty vec.
+fn read_ledger_entries() -> Vec<Value> {
+    fs::read_to_string(ledger_path())
+        .map(|t| {
+            t.lines()
+                .filter(|l| !l.trim().is_empty())
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v.get("receipt_hash").and_then(Value::as_str).is_some())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 // --------------------------------------------------------------------------- estimates
 #[derive(Clone)]
 struct Estimate {
@@ -239,17 +253,28 @@ fn normalize_factor(baseline_cal: Option<f64>, current_cal: Option<f64>) -> f64 
 
 /// True if a Criterion bench id denotes the machine-speed calibration anchor
 /// rather than a real workload (it must be excluded from regression reporting).
+/// Exact match: a substring test would silently exclude any bench whose id
+/// merely mentions "calibration" (e.g. `breed_latency/calibration_overhead`),
+/// unsanctioning real workloads.
 fn is_calibration_id(bench: &str) -> bool {
-    bench.contains("calibration")
+    bench == "calibration/anchor"
+}
+
+/// Path-boundary match: `key` matches `bench` iff the bench id IS the key or
+/// lives under it (`key + "/"`). Substring matching (`bench.contains(key)`)
+/// let an override for `breed_latency` silently capture `breed_latency_v2/x`.
+fn scope_matches(key: &str, bench: &str) -> bool {
+    bench == key || bench.starts_with(&format!("{key}/"))
 }
 
 /// Resolve a benchmark's budget (max allowed median/calibration ratio). The most
-/// specific matching override wins (longest matching key). If no override
-/// matches, `default_ratio` applies ONLY when the bench id falls in
-/// `default_ratio_scope` (default "breed_latency" — the family the default was
-/// calibrated against); benches outside the scope with no explicit override are
-/// NOT budgeted (returns None) rather than mass-breached. Pure so the precedence
-/// and scoping rules can be unit-tested.
+/// specific matching override wins (longest matching key, path-boundary match —
+/// see [`scope_matches`]). If no override matches, `default_ratio` applies ONLY
+/// when the bench id falls in `default_ratio_scope` (default "breed_latency" —
+/// the family the default was calibrated against); benches outside the scope with
+/// no explicit override are NOT budgeted (returns None) rather than mass-breached.
+/// Empty override keys match nothing (the caller rejects them outright). Pure so
+/// the precedence and scoping rules can be unit-tested.
 fn budget_for_scoped(
     bench: &str,
     default_ratio: f64,
@@ -258,11 +283,11 @@ fn budget_for_scoped(
 ) -> Option<f64> {
     overrides
         .iter()
-        .filter(|(k, _)| bench.contains(k.as_str()))
+        .filter(|(k, _)| !k.is_empty() && scope_matches(k, bench))
         .max_by_key(|(k, _)| k.len())
         .map(|(_, &v)| v)
         .or_else(|| {
-            if !scope.is_empty() && bench.contains(scope) {
+            if !scope.is_empty() && scope_matches(scope, bench) {
                 Some(default_ratio)
             } else {
                 None
@@ -380,6 +405,17 @@ fn estimates_to_json(rows: &[Estimate]) -> Value {
     )
 }
 
+/// RFC4180 CSV field escaping: quote a field containing comma, quote, CR or LF,
+/// doubling embedded quotes. Bench ids are filesystem paths today, but a stray
+/// comma in one silently shifts every later CSV column.
+fn csv_field(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
 // --------------------------------------------------------------------------- report
 fn cmd_report(criterion_dir: &Path, out_dir: &Path) -> i32 {
     let rows = collect(criterion_dir);
@@ -425,7 +461,7 @@ fn cmd_report(criterion_dir: &Path, out_dir: &Path) -> i32 {
         let _ = write!(
             csv,
             "{},{},{},{},{}\n",
-            r.bench,
+            csv_field(&r.bench),
             r.median_ns,
             r.ci_lower_ns.map(|v| v.to_string()).unwrap_or_default(),
             r.ci_upper_ns.map(|v| v.to_string()).unwrap_or_default(),
@@ -448,7 +484,7 @@ fn cmd_report(criterion_dir: &Path, out_dir: &Path) -> i32 {
 }
 
 // --------------------------------------------------------------------------- regress
-fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64) -> i32 {
+fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64, min_coverage: f64) -> i32 {
     let current = collect(criterion_dir);
     if current.is_empty() {
         eprintln!("no current estimates under {}", criterion_dir.display());
@@ -478,26 +514,77 @@ fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64) -> i32
         );
         return 1;
     }
+    // E2: the baseline is a signed receipt — verify its hash before gating on
+    // it. A tampered baseline (median edited after signing) would otherwise
+    // bless whatever the forger wrote. Also rejects hash-less baselines that
+    // predate signed receipts (or were hand-fabricated).
+    let base_stored = base_json.get("receipt_hash").and_then(Value::as_str);
+    match base_stored {
+        Some(stored) => {
+            match recompute_receipt_hash(&base_json) {
+                Some(r) if r == stored => {}
+                Some(r) => {
+                    eprintln!(
+                        "UNUSABLE BASELINE: {} — TAMPERED (stored hash {} != recomputed {}); \
+                         regenerate with `bench-tools receipt`",
+                        baseline.display(),
+                        &stored[..16.min(stored.len())],
+                        &r[..16.min(r.len())]
+                    );
+                    return 1;
+                }
+                None => {
+                    eprintln!(
+                        "UNUSABLE BASELINE: {} — receipt_hash field vanished mid-verify",
+                        baseline.display()
+                    );
+                    return 1;
+                }
+            }
+        }
+        None => {
+            eprintln!(
+                "UNUSABLE BASELINE: {} — no receipt_hash (baseline predates signed \
+                 receipts or was hand-fabricated); regenerate with `bench-tools receipt`",
+                baseline.display()
+            );
+            return 1;
+        }
+    }
     // Baseline keyed by bench id → (median, ci_lower, ci_upper). Carrying the
     // confidence interval lets the gate distinguish a real shift from noise.
-    let base: BTreeMap<String, (f64, Option<f64>, Option<f64>)> = base_json
-        .get("benchmarks")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|b| {
-                    Some((
-                        b.get("bench")?.as_str()?.to_string(),
-                        (
-                            b.get("median_ns")?.as_f64()?,
-                            b.get("ci_lower_ns").and_then(Value::as_f64),
-                            b.get("ci_upper_ns").and_then(Value::as_f64),
-                        ),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    // E9: non-positive or non-finite medians are excluded (they poison the
+    // percentage math and can hide or invent regressions) and counted loudly.
+    let mut base: BTreeMap<String, (f64, Option<f64>, Option<f64>)> = BTreeMap::new();
+    let mut excluded_bad_median = 0usize;
+    if let Some(arr) = base_json.get("benchmarks").and_then(Value::as_array) {
+        for b in arr {
+            let Some(bench) = b.get("bench").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(median) = b.get("median_ns").and_then(Value::as_f64) else {
+                continue;
+            };
+            if !median.is_finite() || median <= 0.0 {
+                excluded_bad_median += 1;
+                continue;
+            }
+            base.insert(
+                bench.to_string(),
+                (
+                    median,
+                    b.get("ci_lower_ns").and_then(Value::as_f64),
+                    b.get("ci_upper_ns").and_then(Value::as_f64),
+                ),
+            );
+        }
+    }
+    if excluded_bad_median > 0 {
+        eprintln!(
+            "warning: excluded {excluded_bad_median} baseline entr(y/ies) with \
+             non-positive or non-finite median_ns"
+        );
+    }
 
     // Cross-machine normalization: scale this run's latencies into the baseline
     // host's time units via the calibration anchor, so a baseline captured on a
@@ -538,6 +625,22 @@ fn cmd_regress(criterion_dir: &Path, baseline: &Path, threshold_pct: f64) -> i32
             base.len()
         );
         return 1;
+    }
+    // E1: coverage floor — a gate that compares 2 of 30 benches and passes is
+    // not a gate. Default floor 0.5 (via --min-coverage).
+    let comparable = current.iter().filter(|r| !is_calibration_id(&r.bench)).count();
+    if comparable > 0 {
+        let coverage = compared as f64 / comparable as f64;
+        if coverage < min_coverage {
+            eprintln!(
+                "INSUFFICIENT COVERAGE: only {compared}/{comparable} current benches overlap \
+                 the baseline ({:.1}% < {:.1}% --min-coverage floor) — refusing to pass \
+                 on a partial comparison",
+                coverage * 100.0,
+                min_coverage * 100.0
+            );
+            return 1;
+        }
     }
     println!(
         "regress: compared {compared}/{} benches against baseline \
@@ -614,6 +717,20 @@ fn cmd_receipt(criterion_dir: &Path, write_baseline: bool, out: Option<&Path>, e
         .find(|r| is_calibration_id(&r.bench))
         .map(|r| r.median_ns);
 
+    // E7: ledger anchor — where in the append-only ledger this receipt sits.
+    // ledger_entry_count = number of entries the ledger will hold after this
+    // receipt appends (1-based position); ledger_previous_head = the receipt
+    // hash at the prior position (null for the first entry / absent ledger).
+    // Both go INSIDE the hashed body, so editing the ledger's early entries or
+    // truncating it is detectable against any receipt that anchored there.
+    let ledger_entries_before = read_ledger_entries();
+    let ledger_entry_count = ledger_entries_before.len() + 1;
+    let ledger_previous_head: Option<String> = ledger_entries_before.last().and_then(|v| {
+        v.get("receipt_hash")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    });
+
     let body = serde_json::json!({
         "receipt_type": RECEIPT_TYPE,
         "receipt_schema": RECEIPT_SCHEMA,
@@ -629,6 +746,8 @@ fn cmd_receipt(criterion_dir: &Path, write_baseline: bool, out: Option<&Path>, e
         "benchmark_count": rows.len(),
         "benchmarks": estimates_to_json(&rows),
         "previous_receipt_hash": previous_hash,
+        "ledger_entry_count": ledger_entry_count,
+        "ledger_previous_head": ledger_previous_head,
     });
 
     let receipt_hash = blake3_hex(&canonicalize(&body));
@@ -709,6 +828,20 @@ fn cmd_receipt(criterion_dir: &Path, write_baseline: bool, out: Option<&Path>, e
 ///
 /// This is what makes a receipt more than decorative JSON: an unverifiable
 /// receipt cannot be trusted as a regression baseline or a provenance record.
+/// Recompute the BLAKE3 receipt hash of a receipt-shaped JSON value: rebuild the
+/// hashed body (everything except the two hash fields) and hash it canonically.
+/// Shared by `verify` and `regress` so a baseline can never be tampered without
+/// the regression gate noticing. Returns None if `receipt_hash` is absent.
+fn recompute_receipt_hash(receipt: &Value) -> Option<String> {
+    receipt.get("receipt_hash").and_then(Value::as_str)?;
+    let mut body = receipt.clone();
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("receipt_hash");
+        obj.remove("hash_algorithm");
+    }
+    Some(blake3_hex(&canonicalize(&body)))
+}
+
 fn cmd_verify(receipt_path: &Path, allow_dirty: bool) -> i32 {
     let receipt: Value = match fs::read_to_string(receipt_path)
         .ok()
@@ -731,14 +864,13 @@ fn cmd_verify(receipt_path: &Path, allow_dirty: bool) -> i32 {
             return 1;
         }
     };
-
-    // Rebuild the hashed body: strip the two fields that the hash cannot cover.
-    let mut body = receipt.clone();
-    if let Some(obj) = body.as_object_mut() {
-        obj.remove("receipt_hash");
-        obj.remove("hash_algorithm");
-    }
-    let recomputed = blake3_hex(&canonicalize(&body));
+    let Some(recomputed) = recompute_receipt_hash(&receipt) else {
+        eprintln!(
+            "receipt has no receipt_hash field: {}",
+            receipt_path.display()
+        );
+        return 1;
+    };
 
     let count = receipt
         .get("benchmark_count")
@@ -780,6 +912,20 @@ fn cmd_verify(receipt_path: &Path, allow_dirty: bool) -> i32 {
         if dirty { " (DIRTY, allowed)" } else { "" }
     );
     0
+}
+
+/// E7 anchor rule (pure): does the ledger still hold, at 1-based position
+/// `count`, an entry whose `receipt_hash` is `head`? A baseline receipt pins
+/// exactly this; any disagreement means the ledger's history moved after the
+/// baseline was signed.
+fn ledger_anchor_matches(entries: &[Value], count: u64, head: &str) -> bool {
+    if count == 0 {
+        return true;
+    }
+    entries
+        .get((count - 1) as usize)
+        .and_then(|e| e.get("receipt_hash").and_then(Value::as_str))
+        == Some(head)
 }
 
 // --------------------------------------------------------------------------- ledger
@@ -844,6 +990,63 @@ fn cmd_ledger(bench_filter: Option<&str>) -> i32 {
                 claimed.map(|s| &s[..8.min(s.len())]),
                 prev_hash.map(|s| &s[..8.min(s.len())]),
             );
+        }
+    }
+
+    // 1b. Ledger anchor: the current baseline receipt records the ledger
+    // position (entry count + head hash) it was minted against — both inside
+    // its hashed body. Verify the live ledger still agrees; a disagreement
+    // means the ledger's early history was edited or truncated after the
+    // baseline was signed. A baseline without the fields predates anchoring —
+    // warn once, do not fail (backwards compatibility).
+    let bp = baseline_path();
+    if let Ok(text) = fs::read_to_string(&bp) {
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            let count = v.get("ledger_entry_count").and_then(Value::as_u64);
+            let head = v
+                .get("ledger_previous_head")
+                .and_then(Value::as_str);
+            match (count, head) {
+                (Some(c), Some(h)) if c > 0 => {
+                    let idx = (c - 1) as usize;
+                    if !ledger_anchor_matches(&entries, c, h) {
+                        eprintln!(
+                            "LEDGER ANCHOR BROKEN: baseline {} was minted at ledger entry \
+                             {c} with head {}…, but the ledger {}",
+                            bp.display(),
+                            &h[..16.min(h.len())],
+                            if entries.len() <= idx {
+                                format!("has only {} entries (truncated?)", entries.len())
+                            } else {
+                                format!(
+                                    "has {} there",
+                                    entries[idx]
+                                        .get("receipt_hash")
+                                        .and_then(Value::as_str)
+                                        .map(|s| &s[..16.min(s.len())])
+                                        .unwrap_or("?")
+                                )
+                            }
+                        );
+                        return 1;
+                    }
+                }
+                (Some(_), Some(_)) => {} // anchored at position 0 — nothing to check
+                (None, None) => {
+                    // Warn-once: single call site, fires at most one line per run.
+                    eprintln!(
+                        "warning: baseline {} predates ledger anchoring \
+                         (no ledger_entry_count/ledger_previous_head) — anchor not verified",
+                        bp.display()
+                    );
+                }
+                _ => {
+                    eprintln!(
+                        "warning: baseline {} ledger anchor fields incomplete — anchor not verified",
+                        bp.display()
+                    );
+                }
+            }
         }
     }
 
@@ -957,18 +1160,20 @@ fn cmd_attest(criterion_dir: &Path, out_dir: &Path) -> i32 {
     );
     let falsification_pass = fals_out
         .as_deref()
-        .map(|o| o.contains("test result: ok"))
+        .map(|o| {
+            // A suite passes only if it RAN something and nothing failed —
+            // "test result: ok" alone also matches "0 tests" runs.
+            let (passed, failed) = parse_test_result(o);
+            failed == 0 && passed > 0
+        })
         .unwrap_or(false);
 
-    // 3. Benchmark latency per breed (strip the "breed_latency/" group prefix).
+    // 3. Benchmark latency per breed, keyed by the FULL Criterion bench id
+    // (e.g. "breed_latency/mycin"). The former rsplit('/') strip collapsed
+    // same-named benches from different families onto one key.
     let medians: BTreeMap<String, f64> = collect(criterion_dir)
         .into_iter()
-        .filter_map(|e| {
-            e.bench
-                .rsplit('/')
-                .next()
-                .map(|b| (b.to_string(), e.median_ns))
-        })
+        .map(|e| (e.bench, e.median_ns))
         .collect();
 
     if grounded.is_empty() {
@@ -989,7 +1194,7 @@ fn cmd_attest(criterion_dir: &Path, out_dir: &Path) -> i32 {
     );
     md.push_str("| Breed | Paper-grounded | Latency | Verdict |\n|---|:--:|---:|---|\n");
     for (breed, &ok) in &grounded {
-        let lat = medians.get(breed).copied();
+        let lat = medians.get(&format!("breed_latency/{breed}")).copied();
         let (verdict, lat_str) = match (ok, lat) {
             (true, Some(ns)) => {
                 trusted += 1;
@@ -1046,6 +1251,15 @@ fn cmd_attest(criterion_dir: &Path, out_dir: &Path) -> i32 {
         "falsification suite: {}",
         if falsification_pass { "PASS" } else { "FAIL" }
     );
+    // E6: a correct-but-unbenched breed carries NO latency evidence — say so
+    // loudly on stderr instead of burying the count in the report file.
+    if correct_unbenched > 0 {
+        eprintln!(
+            "WARNING: {correct_unbenched} breed(s) are CORRECT but UNBENCHED — \
+             no latency evidence exists for them; this attestation covers their \
+             correctness only. Run `cargo bench` to close the gap."
+        );
+    }
 
     // A fast-but-wrong breed, a broken breed, or a failed falsification suite is
     // an attestation failure: the benchmark vouches for code that is not correct.
@@ -1068,6 +1282,32 @@ fn run_capture(cmd: &str, args: &[&str]) -> Option<String> {
     let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
     s.push_str(&String::from_utf8_lossy(&out.stderr));
     Some(s)
+}
+
+/// Sum cargo's `test result: <status>. N passed; M failed; …` summary lines
+/// into (passed, failed). Pure so the pass rule (failed == 0 AND passed > 0)
+/// is unit-testable — a "0 tests" run must not read as a pass.
+fn parse_test_result(output: &str) -> (usize, usize) {
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    for line in output.lines() {
+        let l = line.trim();
+        let Some(rest) = l.strip_prefix("test result: ") else {
+            continue;
+        };
+        let Some(counts) = rest.split_once('.').map(|(_, c)| c) else {
+            continue;
+        };
+        for part in counts.split(';') {
+            let p = part.trim();
+            if let Some(n) = p.strip_suffix(" passed") {
+                passed += n.trim().parse().unwrap_or(0);
+            } else if let Some(n) = p.strip_suffix(" failed") {
+                failed += n.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+    (passed, failed)
 }
 
 // --------------------------------------------------------------------------- budget
@@ -1115,6 +1355,17 @@ fn cmd_budget(criterion_dir: &Path, budgets_file: &Path) -> i32 {
                 .collect()
         })
         .unwrap_or_default();
+    // E5: an empty override key is a config error — under substring matching it
+    // silently matched EVERY bench; under path-boundary matching it can match
+    // nothing. Either way the operator's intent is not what the file says.
+    if overrides.keys().any(|k| k.is_empty()) {
+        eprintln!(
+            "BUDGETS INVALID: empty override key in {} — override keys must be \
+             non-empty bench-id path prefixes (e.g. \"breed_latency/mycin\")",
+            budgets_file.display()
+        );
+        return 2;
+    }
 
     // Budgets are ratios against the calibration anchor — without it they cannot
     // be enforced machine-independently. D5: this skip is now LOUD (stderr) and
@@ -1184,6 +1435,7 @@ fn usage() -> i32 {
          \n\
          report   --criterion-dir DIR  --out-dir DIR\n\
          regress  --criterion-dir DIR  --baseline FILE  --threshold PCT(=10)\n\
+                  --min-coverage FRAC(=0.5, floor on compared/measured)\n\
          receipt  --criterion-dir DIR  --out FILE  --no-baseline  --print\n\
          verify   --receipt FILE       --allow-dirty\n\
          ledger   --bench SUBSTR        (chain integrity + per-bench trend)\n\
@@ -1215,10 +1467,34 @@ fn main() {
             let baseline = flag_value(rest, "--baseline")
                 .map(PathBuf::from)
                 .unwrap_or_else(baseline_path);
-            let threshold = flag_value(rest, "--threshold")
-                .and_then(|s| s.parse::<f64>().ok())
-                .unwrap_or(10.0);
-            cmd_regress(&criterion_dir, &baseline, threshold)
+            // E3: a threshold that failed to parse silently fell back to 10%,
+            // so `--threshold 1O` (typo) gated at the default. Demand a real,
+            // finite threshold in (0, 1000].
+            let threshold = match flag_value(rest, "--threshold") {
+                Some(s) => match s.parse::<f64>() {
+                    Ok(t) if t.is_finite() && t > 0.0 && t <= 1000.0 => t,
+                    _ => {
+                        eprintln!(
+                            "invalid --threshold {s:?}: must be a finite number in (0, 1000]"
+                        );
+                        std::process::exit(2);
+                    }
+                },
+                None => 10.0,
+            };
+            let min_coverage = match flag_value(rest, "--min-coverage") {
+                Some(s) => match s.parse::<f64>() {
+                    Ok(c) if c.is_finite() && (0.0..=1.0).contains(&c) => c,
+                    _ => {
+                        eprintln!(
+                            "invalid --min-coverage {s:?}: must be a finite fraction in [0, 1]"
+                        );
+                        std::process::exit(2);
+                    }
+                },
+                None => 0.5,
+            };
+            cmd_regress(&criterion_dir, &baseline, threshold, min_coverage)
         }
         "receipt" => {
             let out = flag_value(rest, "--out").map(PathBuf::from);
@@ -1406,6 +1682,109 @@ mod tests {
     fn calibration_id_recognized() {
         assert!(is_calibration_id("calibration/anchor"));
         assert!(!is_calibration_id("breed_latency/mycin"));
+        // E4: exact match — substrings and neighbors are real workloads.
+        assert!(!is_calibration_id("calibration/anchor_v2"));
+        assert!(!is_calibration_id("bench_calibration/anchor"));
+        assert!(!is_calibration_id("xcalibration/anchor"));
+        assert!(!is_calibration_id("calibration"));
+    }
+
+    #[test]
+    fn scope_matches_on_path_boundary() {
+        // E5: == or starts_with(key + "/").
+        assert!(scope_matches("breed_latency", "breed_latency"));
+        assert!(scope_matches("breed_latency", "breed_latency/mycin"));
+        assert!(!scope_matches("breed_latency", "breed_latency_v2/mycin"));
+        assert!(!scope_matches("latency", "breed_latency/mycin"));
+    }
+
+    #[test]
+    fn budget_lookup_path_boundary_and_empty_key() {
+        let mut ov = BTreeMap::new();
+        ov.insert("breed_latency".to_string(), 100.0);
+        // An override for `breed_latency` must NOT capture a sibling family
+        // whose id merely contains it as a substring.
+        assert_eq!(
+            budget_for_scoped("breed_latency_v2/wat", 1000.0, &ov, ""),
+            None
+        );
+        // An empty override key matches nothing (cmd_budget rejects it outright).
+        ov.insert(String::new(), 5.0);
+        assert_eq!(budget_for_scoped("anything/here", 1000.0, &ov, ""), None);
+    }
+
+    // ---- E8: RFC4180 CSV escaping ---------------------------------------
+    #[test]
+    fn csv_field_escapes_specials() {
+        assert_eq!(csv_field("plain/bench"), "plain/bench");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(csv_field("line\nbreak"), "\"line\nbreak\"");
+    }
+
+    // ---- E2: shared receipt hash recompute ------------------------------
+    #[test]
+    fn recompute_receipt_hash_matches_blake3_body() {
+        let mut receipt = json!({
+            "receipt_schema": RECEIPT_SCHEMA,
+            "benchmarks": [{"bench": "a", "median_ns": 10.0}],
+        });
+        let body = receipt.clone();
+        receipt["hash_algorithm"] = json!("BLAKE3");
+        receipt["receipt_hash"] = json!(blake3_hex(&canonicalize(&body)));
+        assert_eq!(
+            recompute_receipt_hash(&receipt).as_deref(),
+            receipt.get("receipt_hash").and_then(Value::as_str)
+        );
+        // Tampered median no longer matches.
+        let mut bad = receipt.clone();
+        bad["benchmarks"][0]["median_ns"] = json!(11.0);
+        assert_ne!(
+            recompute_receipt_hash(&bad).as_deref(),
+            receipt.get("receipt_hash").and_then(Value::as_str)
+        );
+        // Missing hash field → None.
+        assert_eq!(recompute_receipt_hash(&json!({"a": 1})), None);
+    }
+
+    // ---- E7: ledger anchor rule -----------------------------------------
+    #[test]
+    fn ledger_anchor_matches_position_and_head() {
+        let entries = vec![
+            json!({"receipt_hash": "h1"}),
+            json!({"receipt_hash": "h2"}),
+        ];
+        assert!(ledger_anchor_matches(&entries, 2, "h2"));
+        assert!(ledger_anchor_matches(&entries, 1, "h1"));
+        assert!(ledger_anchor_matches(&entries, 0, "anything"));
+        // Wrong head at the anchored position.
+        assert!(!ledger_anchor_matches(&entries, 2, "h1"));
+        // Truncated ledger (position gone).
+        assert!(!ledger_anchor_matches(&entries, 3, "h1"));
+        assert!(ledger_anchor_matches(&[], 1, "h1") == false);
+    }
+
+    // ---- E6: cargo test result parsing ----------------------------------
+    #[test]
+    fn parse_test_result_sums_pass_and_fail() {
+        let out = "running 3 tests\n\
+                   test a ... ok\n\
+                   test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured\n\n\
+                   running 1 test\n\
+                   test result: FAILED. 0 passed; 1 failed; 0 ignored\n";
+        assert_eq!(parse_test_result(out), (2, 1));
+    }
+
+    #[test]
+    fn parse_test_result_zero_tests_is_not_a_pass() {
+        // The exact lie the old `contains("test result: ok")` accepted.
+        let out = "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n";
+        let (passed, failed) = parse_test_result(out);
+        assert_eq!((passed, failed), (0, 0));
+        assert!(
+            !(failed == 0 && passed > 0),
+            "a 0-test run must not read as a passing suite"
+        );
     }
 
     #[test]
