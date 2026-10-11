@@ -45,10 +45,12 @@ function solve(input):
 - `inference_trace`: trace steps recording `"asp-load"`, `"asp-solve"`, and `"asp-model"`.
 
 ## Complexity
-- Time: Exponential $O(2^A \cdot R)$ in the number of rule-referenced atoms $A$ (max 16)
-  and rules $R$. Atoms appearing only in facts are forced-true assumptions (always in the
-  least model) and are not enumerated; candidate ids are never derivable and never appear
-  in a stable model.
+- Time: Exponential $O(2^A \cdot R)$ in the number of rule-referenced, non-fact atoms $A$
+  (max 16) and rules $R$. ALL fact atoms are forced-true assumptions — a fact is a
+  zero-body rule, so every fact atom is in the least model of every reduct, including
+  atoms also referenced as rule premises — and are not enumerated. Negation as failure
+  (NAF) is the only supported form of negation; candidate ids are never derivable and
+  never appear in a stable model.
 - Space: $O(A + R)$ to store interpretations and reduct rules.
 
 ## Generalization examples
@@ -57,6 +59,6 @@ function solve(input):
 
 ## Adversarial coverage
 - Precondition rejects if rules and facts are both empty.
-- Limit of 16 rule-referenced atoms is enforced to prevent state explosion; more than 16
-  returns a BreedError. Fact-only atoms (unreferenced by any rule) do not count toward
-  the cap and do not change any stable model.
+- Limit of 16 rule-referenced, non-fact atoms is enforced to prevent state explosion;
+  more than 16 returns a BreedError. Fact atoms (including premise-referenced ones) are
+  forced-true, do not count toward the cap, and do not change any stable model.

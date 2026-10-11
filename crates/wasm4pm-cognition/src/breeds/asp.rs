@@ -42,13 +42,13 @@ impl CognitionBreed for Asp {
             objects: vec![],
         });
 
-        // 1. Partition atoms. Only atoms REFERENCED BY RULES (conclusions or premises,
-        // positive or negated) can vary across stable models; an atom appearing only in
-        // facts is a forced-true assumption (it is always in the least model of the
-        // reduct), and an atom appearing only among candidate ids is never derivable, so
-        // it is absent from every stable model. Enumerating over those atoms is wasted
-        // work and let unrelated admitted context facts (e.g. benchmark noise rails)
-        // trip the 16-atom exact-solver cap without changing any answer.
+        // 1. Partition atoms. ALL fact atoms are forced-true (a fact is a zero-body
+        // rule, so it is in the least model of every reduct). Rule-referenced atoms are
+        // enumerated unless they are already forced by a fact. An atom appearing only
+        // among candidate ids is never derivable, so it is absent from every stable
+        // model. Enumerating forced atoms is wasted work and let unrelated admitted
+        // context facts (e.g. benchmark noise rails) trip the 16-atom exact-solver cap
+        // without changing any answer.
         let mut rule_atoms: BTreeSet<String> = BTreeSet::new();
         for r in &input.rules {
             rule_atoms.insert(r.conclusion.clone());
@@ -61,18 +61,22 @@ impl CognitionBreed for Asp {
             }
         }
 
-        // Fact atoms not referenced by any rule: forced-true, never enumerated.
+        // ALL fact atoms are forced-true assumptions of the program (a fact is a
+        // zero-body rule), including atoms also referenced by rules as premises.
+        // The "relation" noise-rail key is excluded.
         let mut forced_atoms: BTreeSet<String> = BTreeSet::new();
         for f in &input.facts {
-            if !f.value.is_empty() && !rule_atoms.contains(&f.value) {
+            if !f.value.is_empty() {
                 forced_atoms.insert(f.value.clone());
             }
-            if !f.key.is_empty() && f.key != "relation" && !rule_atoms.contains(&f.key) {
+            if !f.key.is_empty() && f.key != "relation" {
                 forced_atoms.insert(f.key.clone());
             }
         }
 
-        let atoms_list: Vec<String> = rule_atoms.into_iter().collect();
+        // Enumerate only rule-referenced atoms that are NOT already forced by facts;
+        // forced atoms are constant across all interpretations.
+        let atoms_list: Vec<String> = rule_atoms.difference(&forced_atoms).cloned().collect();
 
         trace.push(TraceStep {
             step: trace.len(),
@@ -88,9 +92,10 @@ impl CognitionBreed for Asp {
         });
 
         // 2. Generate stable models. Enumerate assignments only over rule-referenced
-        // atoms; forced fact atoms are present in every interpretation and every least
-        // model, and candidate-id atoms are present in neither, so this yields exactly
-        // the same stable models as enumerating the full atom set.
+        // non-fact atoms; fact atoms (including premise-referenced ones) are present in
+        // every interpretation and every least model, and candidate-id atoms are present
+        // in neither, so this yields exactly the same stable models as enumerating the
+        // full atom set.
         let mut stable_models = Vec::new();
         let n_atoms = atoms_list.len();
 
@@ -221,5 +226,60 @@ impl CognitionBreed for Asp {
             return Err("ASP trace must contain asp-load and asp-solve".to_string());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::breeds::{BreedInput, Fact, Rule};
+
+    fn input(facts: Vec<Fact>, rules: Vec<Rule>) -> BreedInput {
+        BreedInput {
+            intent: "solve".to_string(),
+            facts,
+            rules,
+            candidates: vec![],
+            cases: vec![],
+            goals: vec![],
+            state: vec![],
+        }
+    }
+
+    #[test]
+    fn fact_used_as_premise_must_be_in_every_model() {
+        // Fact p + rule p -> q: p is a fact, so it is in EVERY stable model; the only
+        // stable model is {p, q}. (Regression: previously a fact atom referenced by a
+        // rule premise was enumerated as flippable, yielding the spurious model {}.)
+        let input = input(
+            vec![Fact {
+                key: "p".to_string(),
+                value: String::new(),
+            }],
+            vec![Rule {
+                id: "r1".to_string(),
+                premise: vec!["p".to_string()],
+                conclusion: "q".to_string(),
+                certainty: 1.0,
+            }],
+        );
+        Asp.preconditions(&input).unwrap();
+        let out = Asp.run(&input).unwrap();
+        let count: usize = out
+            .facts
+            .iter()
+            .find(|f| f.key == "stable_models_count")
+            .unwrap()
+            .value
+            .parse()
+            .unwrap();
+        assert_eq!(count, 1, "exactly one stable model");
+        let model: Vec<&Fact> = out
+            .facts
+            .iter()
+            .filter(|f| f.key.starts_with("model_0_"))
+            .collect();
+        let atoms: Vec<&str> = model.iter().map(|f| f.value.as_str()).collect();
+        assert_eq!(atoms, vec!["p", "q"]);
     }
 }
