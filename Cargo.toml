@@ -30,7 +30,7 @@ bcinr = { version = "26.4.22" }
 # canonical BCINR repository at an exact SHA so source identity and executable
 # behavior are one admitted subject.
 bcinr-cmca = { git = "https://github.com/seanchatmangpt/bcinr", rev = "da50f4706aef47c3720868f33f1f29d585dc6466", package = "bcinr-cmca", features = ["std"] }
-bcinr-powl = { version = "26.6.25", features = ["std"] }
+bcinr-powl = { git = "https://github.com/seanchatmangpt/bcinr", rev = "da50f4706aef47c3720868f33f1f29d585dc6466", package = "bcinr-powl", features = ["std"] }
 wasm4pm-compat = { version = "26.8.7", features = ["formats", "strict", "wasm4pm"] }
 wasm4pm = { version = "26.10.8", path = "wasm4pm", features = ["cloud"] }
 affidavit = { version = "26.6.22", features = ["core"] }

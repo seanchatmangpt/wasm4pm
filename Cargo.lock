@@ -239,15 +239,6 @@ dependencies = [
 
 [[package]]
 name = "bcinr-cmca"
-version = "26.7.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7aa454f03b50b6990c672fd72a4e2bc3ec3af63bed5d4dfae02dee5ca30ba19"
-dependencies = [
- "bcinr-logic 26.7.28",
-]
-
-[[package]]
-name = "bcinr-cmca"
 version = "26.9.28"
 source = "git+https://github.com/seanchatmangpt/bcinr?rev=da50f4706aef47c3720868f33f1f29d585dc6466#da50f4706aef47c3720868f33f1f29d585dc6466"
 dependencies = [
@@ -279,21 +270,19 @@ source = "git+https://github.com/seanchatmangpt/bcinr?rev=da50f4706aef47c3720868
 
 [[package]]
 name = "bcinr-mfw-ir"
-version = "26.7.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6ef0b3fe0c69cfb1bd1081a8a08cd0d625be4ff3bd03f80333c6e7f8c19359c"
+version = "26.9.28"
+source = "git+https://github.com/seanchatmangpt/bcinr?rev=da50f4706aef47c3720868f33f1f29d585dc6466#da50f4706aef47c3720868f33f1f29d585dc6466"
 dependencies = [
  "blake3",
 ]
 
 [[package]]
 name = "bcinr-powl"
-version = "26.7.28"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "825ef986f0f2908fedfdf14e59446d90df1f962f5ab86bd13f33de4a5508f508"
+version = "26.9.28"
+source = "git+https://github.com/seanchatmangpt/bcinr?rev=da50f4706aef47c3720868f33f1f29d585dc6466#da50f4706aef47c3720868f33f1f29d585dc6466"
 dependencies = [
- "bcinr-cmca 26.7.28",
- "bcinr-logic 26.7.28",
+ "bcinr-cmca",
+ "bcinr-logic 26.9.28",
  "bcinr-mfw-ir",
  "blake3",
  "serde",
@@ -3645,6 +3634,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
+
+[[package]]
 name = "tracing-subscriber"
 version = "0.3.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3654,12 +3653,15 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "smallvec",
  "thread_local",
  "tracing",
  "tracing-core",
  "tracing-log",
+ "tracing-serde",
 ]
 
 [[package]]
@@ -4020,6 +4022,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
+ "tracing",
+ "tracing-subscriber",
  "wasm4pm",
  "wasm4pm-cognition",
  "wasm4pm-compat",
@@ -4029,7 +4033,7 @@ dependencies = [
 name = "wasm4pm-cmca"
 version = "26.10.8"
 dependencies = [
- "bcinr-cmca 26.9.28",
+ "bcinr-cmca",
  "blake3",
  "serde",
  "serde-wasm-bindgen",
