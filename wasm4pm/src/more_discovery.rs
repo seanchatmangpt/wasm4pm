@@ -488,7 +488,7 @@ fn inductive_miner_recursive(
     // Depth limit: prevent stack overflow on cyclic logs
     if depth > 100 {
         fallback.set(true);
-        return Ok(ProcessTreeNode::flower());
+        return Ok(flower_over(activities));
     }
 
     // Build directly-follows on this subset
@@ -570,7 +570,23 @@ fn inductive_miner_recursive(
 
     // 5. Fallback: flower model (all activities in loop)
     fallback.set(true);
-    Ok(ProcessTreeNode::flower())
+    Ok(flower_over(activities))
+}
+
+/// Flower-model fall-through that actually contains the subset's activities:
+/// loop(xor(all activities), tau). The previous `flower()` constructor emitted
+/// a single empty silent node — a vacuous model that silently discarded every
+/// activity (the sepsis "single silent root, no children" degenerate output).
+fn flower_over(activities: &[String]) -> ProcessTreeNode {
+    ProcessTreeNode::loop_node(
+        ProcessTreeNode::xor(
+            activities
+                .iter()
+                .map(|a| ProcessTreeNode::leaf(a.clone()))
+                .collect(),
+        ),
+        ProcessTreeNode::leaf(String::new()), // tau redo
+    )
 }
 
 /// Convert index groups back to activity-name groups. Group ORDER is preserved
@@ -1607,4 +1623,43 @@ pub fn more_discovery_info() -> String {
         ]
     })
     .to_string()
+}
+
+#[cfg(test)]
+mod parity_debug_tests {
+    use super::*;
+
+    /// pm4py-parity guard: the flower fall-through must NEVER emit the old
+    /// vacuous single-silent-node tree (sepsis degenerate output). The flower
+    /// must contain the subset's activities: loop(xor(acts), tau).
+    #[test]
+    fn flower_fallback_contains_activities_not_vacuous_single_node() {
+        let content = std::fs::read_to_string(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../bench_data/sepsis.xes"),
+        )
+        .expect("xes");
+        let reader = std::io::BufReader::new(content.as_bytes());
+        let log: wasm4pm_compat::event_log::EventLog =
+            crate::data_types::import::xes::import_xes(reader, Default::default()).expect("parse");
+        let log: crate::models::EventLog = log.into();
+        let admitted =
+            wasm4pm_compat::admission::Admission::<_, ()>::new(log.clone()).into_evidence();
+        let json = discover_inductive_miner_from_log(&admitted, "concept:name");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["fallback"], "flower");
+        // Not the vacuous 1-node tree: every activity must appear as a leaf.
+        let root_str = serde_json::to_string(&v["root"]).unwrap();
+        for act in [
+            "ER Registration", "ER Triage", "LacticAcid", "Leucocytes", "Release A", "CRP",
+        ] {
+            assert!(
+                root_str.contains(act),
+                "flower model must contain activity {act}"
+            );
+        }
+        assert!(
+            v["nodes"].as_u64().unwrap() > 1,
+            "flower tree must not be the single vacuous node"
+        );
+    }
 }

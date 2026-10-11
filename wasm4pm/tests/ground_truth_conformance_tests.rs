@@ -662,9 +662,9 @@ fn test_single_transition_net_empty_trace_zero_denominator() {
 }
 
 #[test]
-fn test_multi_trace_average_fitness_is_0_625() {
-    // Two traces: [A,B] → 0.75, [A] → 0.50
-    // avg = 0.625
+fn test_multi_trace_average_fitness_is_0_75() {
+    // Two traces: [A,B] → 1.0, [A] → 0.50
+    // avg = 0.75
     let log = make_log(&[&["A", "B"], &["A"]]);
     let net = sequence_net();
     let result = token_replay_pure(&log, &net, "concept:name");
@@ -672,17 +672,17 @@ fn test_multi_trace_average_fitness_is_0_625() {
     let f0 = result.case_fitness[0].trace_fitness;
     let f1 = result.case_fitness[1].trace_fitness;
     assert!(
-        (f0 - 0.75).abs() < 1e-10,
-        "trace 0 expected 0.75, got {f0:.10}"
+        (f0 - 1.0).abs() < 1e-10,
+        "trace 0 expected 1.0, got {f0:.10}"
     );
     assert!(
         (f1 - 0.50).abs() < 1e-10,
         "trace 1 expected 0.50, got {f1:.10}"
     );
-    let expected_avg = 0.625;
+    let expected_avg = 0.75;
     assert!(
         (result.avg_fitness - expected_avg).abs() < 1e-10,
-        "avg_fitness expected 0.625, got {:.10}",
+        "avg_fitness expected 0.75, got {:.10}",
         result.avg_fitness
     );
 }
@@ -713,16 +713,18 @@ fn test_multi_trace_conforming_count() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_sequence_reversed_trace_fitness_is_0_0() {
-    // Trace [B, A]: activities in wrong order
-    // B fires with missing token; A fires afterwards; fitness = 0.0
+fn test_sequence_reversed_trace_fitness_is_0_25() {
+    // Trace [B, A]: activities in wrong order.
+    // B fires with missing=1 (p never populated), produces f (p=1); A consumes
+    // i (c=1), produces p (p=2). End: remaining=1 (p; f excluded as final place).
+    // fitness = 0.5*(1-1/1) + 0.5*(1-1/2) = 0.25 (pm4py-parity convention)
     let log = make_log(&[&["B", "A"]]);
     let net = sequence_net();
     let result = token_replay_pure(&log, &net, "concept:name");
     let f = result.case_fitness[0].trace_fitness;
     assert!(
-        f < 1e-10,
-        "expected 0.0 for reversed trace [B,A] on sequence net, got {f:.10}"
+        (f - 0.25).abs() < 1e-10,
+        "expected 0.25 for reversed trace [B,A] on sequence net, got {f:.10}"
     );
     assert!(result.case_fitness[0].tokens_missing > 0);
     assert!(!result.case_fitness[0].is_conforming);
@@ -735,25 +737,59 @@ fn test_sequence_reversed_trace_fitness_is_0_0() {
 //   Fire A: consume i (c=1), produce p (p=1).
 //   X not found: missing_tokens=1; no consume; no produce (skipped entirely).
 //   Fire B: consume p (c=2), produce f (p=2).
-//   End: remaining=1(f).
+//   End: remaining=0 (f is the final-marking place — not counted).
 //   c=2, p=2, missing=1
-//   fitness = 0.5*(1-1/2) + 0.5*(1-1/2) = 0.25 + 0.25 = 0.50
+//   fitness = 0.5*(1-1/2) + 0.5*(1-0/2) = 0.25 + 0.5 = 0.75
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_sequence_unknown_activity_fitness_is_0_50() {
+fn test_sequence_unknown_activity_fitness_is_0_75() {
     // Trace [A, X, B]: X not in net → missing_tokens=1 but no tokens consumed/produced
-    // consumed=2, produced=2, missing=1, remaining=1
-    // fitness = 0.5*(1-1/2) + 0.5*(1-1/2) = 0.50
+    // consumed=2, produced=2, missing=1, remaining=0 (f excluded as final place)
+    // fitness = 0.5*(1-1/2) + 0.5*(1-0/2) = 0.75
     let log = make_log(&[&["A", "X", "B"]]);
     let net = sequence_net();
     let result = token_replay_pure(&log, &net, "concept:name");
     let f = result.case_fitness[0].trace_fitness;
     assert!(
-        (f - 0.50).abs() < 1e-10,
-        "expected 0.50 for trace with unknown activity, got {f:.10}"
+        (f - 0.75).abs() < 1e-10,
+        "expected 0.75 for trace with unknown activity, got {f:.10}"
     );
     assert_eq!(result.case_fitness[0].tokens_missing, 1);
-    // B still fires after unknown X, so final marking is reached
-    assert!(result.case_fitness[0].tokens_remaining == 1);
+    // B still fires after unknown X, so the final marking is reached
+    assert_eq!(result.case_fitness[0].tokens_remaining, 0);
+}
+
+// ---------------------------------------------------------------------------
+// pm4py-parity guard, Vec engine (>64 places forces the weight-aware Vec
+// replay path instead of the u64 bitmask fast path): same A→B net padded with
+// unused places. Fitness for perfectly fitting traces must be 1.0 and the
+// final-marking drain must work here too.
+// ---------------------------------------------------------------------------
+#[test]
+fn vec_engine_two_transition_reproducer_fitness_is_1_0() {
+    let mut net = PetriNet::new();
+    // 70 places: i + 66 padding + p + f  → uses_bitmask_engine == false
+    net.places = vec![place("i")];
+    for k in 0..66 {
+        net.places.push(place(&format!("pad{k}")));
+    }
+    net.places.push(place("p"));
+    net.places.push(place("f"));
+    net.transitions = vec![trans("tA", "A"), trans("tB", "B")];
+    net.arcs = vec![arc("i", "tA"), arc("tA", "p"), arc("p", "tB"), arc("tB", "f")];
+    net.initial_marking.insert("i".to_string(), 1);
+    let mut fm = BTreeMap::new();
+    fm.insert("f".to_string(), 1usize);
+    net.final_markings.push(fm);
+
+    assert!(!wasm4pm::conformance::uses_bitmask_engine(&net));
+
+    let log = make_log(&[&["A", "B"]]);
+    let result = token_replay_pure(&log, &net, "concept:name");
+    let f = result.case_fitness[0].trace_fitness;
+    assert!((f - 1.0).abs() < 1e-10, "expected 1.0, got {f:.10}");
+    assert_eq!(result.case_fitness[0].tokens_missing, 0);
+    assert_eq!(result.case_fitness[0].tokens_remaining, 0);
+    assert_eq!(result.conforming_cases, 1);
 }

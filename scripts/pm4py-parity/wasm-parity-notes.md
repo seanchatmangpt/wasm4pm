@@ -1,3 +1,5 @@
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: scripts/pm4py-parity/wasm-parity-notes.md; source-sha256: 546fbef35b417959167653468f90563e5875494940704d906f7ddebbdbb6456b; reason: path-local documentation retained pending domain-specific supersession -->
+
 # wasm4pm vs pm4py Parity Notes — sepsis.xes (verification lane)
 
 Date: 2026-10-10. Repo: `/Users/sac/wasm4pm` (main, uncommitted working tree).
@@ -76,3 +78,56 @@ notably passes an *empty placeholder* final marking to `compute_precision`), and
 (0.1538 vs 0.2576) is downstream of the same replay defect. A
 parity/implementation-fix lane should start from the trivial reproducer, not from
 sepsis.
+
+---
+
+## Resolution (2026-10-10, parity-fix lane)
+
+**Status: fitness parity ACHIEVED on the same log + PNML.**
+
+Root causes fixed (all in wasm4pm):
+1. `pnml_io::from_pnml` parsed place-internal `<initialMarking>` into
+   `PetriNetPlace.marking` but never merged it into `PetriNet.initial_marking`
+   — CLI replay started from an EMPTY marking. Fixed in `wasm4pm/src/pnml_io.rs`.
+2. Blanket greedy invisible-transition fixpoint fired taus that were not
+   needed, consuming tokens a visible transition needed (dominant cause of the
+   sepsis 0.0045). Replaced in `wasm4pm/src/conformance.rs` with a pm4py-style
+   minimal enabling BFS (`enable_via_invisible_bitmask` / `_vec`) before each
+   event, plus an end-of-trace invisible drain toward the final marking.
+3. Remaining tokens counted final-marking tokens as deviations; pm4py counts
+   only tokens in places OUTSIDE the final marking. Fixed in both replay
+   engines (bitmask + Vec).
+
+Final numbers, same log + same PNML (`/tmp/sepsis-inductive.pnml`):
+| Metric | pm4py 2.7.22.1 | wasm4pm (fixed) |
+|---|---|---|
+| TBR average fitness | 1.0 | **1.0000** |
+| % fitting traces | 100.0 | 100.0 (1050/1050) |
+| ETConformance precision | 0.2576 | 0.2274 |
+
+**Remaining precision delta (-0.0302)**: wasm4pm's ETConformance precision
+implementation is a prefix-state approximation (states keyed by activity-
+sequence prefix, not full marking-based prefix alignment). Downstream of the
+replay fix; documented, not closed by this lane.
+
+Trivial reproducer now scores 1.0 / 2-of-2 conforming (was 0.25, 0/2).
+ILP self round-trip (`discover ilp-petri-net -o` → conformance on own PNML):
+1.0 / 2-of-2 (was 0.75, 2/2).
+
+Ground-truth pins: 12 of 18 pins in `ground_truth_conformance_tests.rs` encoded
+the pre-parity "final-marking tokens count as remaining" convention and were
+re-pinned with re-derived pm4py-convention values (perfect traces now 1.0;
+reversed trace 0.25; duplicate-label misroute 0.25; parallel missing-branch
+0.7083; unknown-activity 0.75; multi-trace avg 0.75). All 18 original test
+names' semantics preserved where still correct. New guards: bitmask reproducer
+through the public import path (`pnml_io` test), Vec-engine reproducer (19th
+ground-truth test), and a non-vacuous flower-fallback guard (`more_discovery`).
+
+Inductive miner note: the flower fall-through previously emitted a single
+empty silent node (vacuous). It now emits loop(xor(all activities), tau) and
+the CLI prints an APPROXIMATE-MODEL warning when the fall-through fires. Why
+no cut applies on sepsis remains an open quality gap (cut detectors are
+strict); the model is no longer silently vacuous.
+
+Unrelated pre-existing CLI test failures (other lanes, not this lane's files):
+`ocdfg_bridge::discovers_per_object_type_dfgs`, `ocel_envelope::parses_truex_...`.
