@@ -64,7 +64,7 @@ BreedOracle impl: `src/breeds/support/oracle_impls/logic.rs:196`.
 - `require_non_empty_with_kinds(["normalize", "apply-cr1"])`
 - `require_sequence(["normalize", "fixpoint", "classify-verdict"])`
 
-No `assert_trace_values` override.
+`assert_trace_values` (Surface-3 values): `normalize` contains "3 concepts, 2 subclass"; derived `apply-cr1 == "uo_Cat ⊑ uo_Animal (via uo_Mammal ⊑ uo_Animal)"` (the via clause names the premise axiom whose RHS is the query's B); `fixpoint` contains "6 subsumptions" (reflexive pairs counted); `classify-verdict == "uo_Cat ⊑ uo_Animal : true"`.
 
 Postconditions (breed): `require_non_empty_with_kinds(["fixpoint","classify-verdict"])`; at least one `dl:verdict:` fact.
 

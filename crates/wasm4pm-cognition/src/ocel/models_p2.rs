@@ -25,75 +25,93 @@ pub static ASP_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     ],
 };
 
-/// Description Logic lifecycle: dl-load -> dl-subsume* -> dl-consistent
+/// Description Logic lifecycle: normalize -> apply-cr{1..4}* -> fixpoint -> classify-verdict*
 pub static DESCRIPTION_LOGIC_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     breed_id: "description_logic",
     phases: &[
         LifecyclePhase {
             name: "load",
-            kinds: &["dl-load"],
+            kinds: &["normalize"],
             min_occurrences: 1,
             max_occurrences: 1,
         },
         LifecyclePhase {
-            name: "subsume",
-            kinds: &["dl-subsume"],
+            name: "rules",
+            kinds: &["apply-cr1", "apply-cr2", "apply-cr3", "apply-cr4"],
             min_occurrences: 0,
             max_occurrences: usize::MAX,
         },
         LifecyclePhase {
-            name: "consistent",
-            kinds: &["dl-consistent"],
+            name: "fixpoint",
+            kinds: &["fixpoint"],
             min_occurrences: 1,
             max_occurrences: 1,
+        },
+        LifecyclePhase {
+            name: "verdict",
+            kinds: &["classify-verdict"],
+            min_occurrences: 1,
+            max_occurrences: usize::MAX,
         },
     ],
 };
 
-/// Abductive LP lifecycle: alp-load -> alp-abduce -> alp-hypothesis*
+/// Abductive LP lifecycle: load-abducibles -> candidate-delta* -> explain-accept/reject* -> minimal-set
 pub static ABDUCTIVE_LP_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     breed_id: "abductive_lp",
     phases: &[
         LifecyclePhase {
             name: "load",
-            kinds: &["alp-load"],
+            kinds: &["load-abducibles"],
             min_occurrences: 1,
             max_occurrences: 1,
         },
         LifecyclePhase {
             name: "abduce",
-            kinds: &["alp-abduce"],
+            kinds: &["candidate-delta", "derive"],
             min_occurrences: 1,
-            max_occurrences: 1,
+            max_occurrences: usize::MAX,
         },
         LifecyclePhase {
-            name: "hypothesis",
-            kinds: &["alp-hypothesis"],
-            min_occurrences: 0,
+            name: "decision",
+            kinds: &["explain-accept", "explain-reject"],
+            min_occurrences: 1,
             max_occurrences: usize::MAX,
+        },
+        LifecyclePhase {
+            name: "summary",
+            kinds: &["minimal-set"],
+            min_occurrences: 1,
+            max_occurrences: 1,
         },
     ],
 };
 
-/// Abductive IBE lifecycle: ibe-load -> ibe-explain -> ibe-select
+/// Abductive IBE lifecycle: collect-observations -> score-hypothesis* -> compare* -> best-explanation
 pub static ABDUCTIVE_IBE_MODEL: BreedLifecycleModel = BreedLifecycleModel {
     breed_id: "abductive_ibe",
     phases: &[
         LifecyclePhase {
             name: "load",
-            kinds: &["ibe-load"],
+            kinds: &["collect-observations"],
             min_occurrences: 1,
             max_occurrences: 1,
         },
         LifecyclePhase {
-            name: "explain",
-            kinds: &["ibe-explain"],
+            name: "scoring",
+            kinds: &["score-hypothesis"],
             min_occurrences: 1,
-            max_occurrences: 1,
+            max_occurrences: usize::MAX,
+        },
+        LifecyclePhase {
+            name: "compare",
+            kinds: &["compare"],
+            min_occurrences: 0,
+            max_occurrences: usize::MAX,
         },
         LifecyclePhase {
             name: "select",
-            kinds: &["ibe-select"],
+            kinds: &["best-explanation"],
             min_occurrences: 1,
             max_occurrences: 1,
         },
