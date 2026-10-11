@@ -23,11 +23,11 @@
     old behavior is preserved as `discover_beam_from_log`. The bounded surface
     `discover_astar_bounded` degenerates to beam search under a width bound and
     reports `"algorithm": "beam"`; unbounded runs report `"algorithm": "astar"`.
-  - Verified: A* matches exhaustive optimum on 5 tiny logs; A* finds an optimum
+  - Verified: A\* matches exhaustive optimum on 5 tiny logs; A* finds an optimum
     the legacy beam provably misses at equal budget.
 - **Crucial Bug Fix**:
   - The pre-`c0d9283f4` implementation was beam search under A* terminology. The
-    "best score compared against the popped parent" fix note below is historical;
+    "best score compared against the popped parent" fix note is historical;
     the current implementation returns the best-complete-goal state by `g`, with
     `h(root) >= opt` proven in tests.
 
