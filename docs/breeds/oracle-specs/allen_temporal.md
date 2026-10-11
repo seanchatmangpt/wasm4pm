@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/breeds/oracle-specs/allen_temporal.md; source-sha256: 573c01a9d190ef478d53638f8166ba36152953132e4b2fafc37a80d79f89c4dc; reason: path-local documentation retained pending domain-specific supersession -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/breeds/oracle-specs/allen_temporal.md; source-sha256: 10f1bd8e0c1ae665d5ea926ff59b5245b57391a3bc97fdf599745c69b0b49862; reason: path-local documentation retained pending domain-specific supersession -->
 
 # allen_temporal — Allen Interval Algebra (Allen 1983)
 

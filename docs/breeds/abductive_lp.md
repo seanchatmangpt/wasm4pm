@@ -1,4 +1,8 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/breeds/abductive_lp.md; source-sha256: dff21ceb607592c10945feae8b192edeef0b5104cd0f530b1c4353e38bf24de3; reason: path-local documentation retained pending domain-specific supersession -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-10-10; original: docs/breeds/abductive_lp.md; reason: path-local documentation retained pending domain-specific supersession -->
+
+contract updated 2026-10-10, Surface-3 `alp:abducible:`/`alp:ic:`/`alp:observe`
+grammar; size-then-lex delta enumeration over the LM closure; explain-accept/
+explain-reject (non-minimal superset) -> minimal-set trace pinned.
 
 # Abductive Logic Programming (ALP)
 

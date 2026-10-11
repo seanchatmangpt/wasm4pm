@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/breeds/oracle-specs/description_logic.md; source-sha256: aee8445f999833865c932645cdd33d721295500700451b55d6cb5e2dba780c0f; reason: path-local documentation retained pending domain-specific supersession -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: docs/breeds/oracle-specs/description_logic.md; source-sha256: b50b9045a6654dcbb890b98e33d9d36e8fff6a18fabc92ff974f1e4c9e1ce1be; reason: path-local documentation retained pending domain-specific supersession -->
 
 # description_logic — EL Completion-Rule Classification (Baader, Brandt & Lutz 2005)
 
