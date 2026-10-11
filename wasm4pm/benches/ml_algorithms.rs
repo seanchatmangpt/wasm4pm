@@ -216,28 +216,6 @@ fn cluster_case_counts() -> &'static [usize] {
     }
 }
 
-/// Load `bench_data/sepsis.xes`, truncate to `max_traces`, store in global
-/// state, and return (handle, total_events). Returns `None` if the fixture is
-/// absent so the bench skips cleanly instead of fabricating input (TPS rule).
-/// Bench cwd is the crate dir (`wasm4pm/`); the fixture lives at the repo root.
-fn setup_real_log(max_traces: usize) -> Option<(String, usize)> {
-    let content = ["../bench_data/sepsis.xes", "bench_data/sepsis.xes"]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())?;
-    let mut log: EventLog = validate_and_parse_xes(&content).ok()?;
-    if log.traces.len() > max_traces {
-        log.traces.truncate(max_traces);
-    }
-    let total_events = log.event_count();
-    if total_events == 0 {
-        return None;
-    }
-    let handle = get_or_init_state()
-        .store_object(StoredObject::EventLog(log))
-        .ok()?;
-    Some((handle, total_events))
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // ml_cluster — cluster_traces (handle-based; no standalone internal)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -254,10 +232,7 @@ fn bench_ml_cluster(c: &mut Criterion) {
     }
 
     for &n_cases in cluster_case_counts() {
-        let Some((handle, events)) = setup_real_log(n_cases) else {
-            eprintln!("ml_cluster: skipping n={n_cases} — bench_data/sepsis.xes not found");
-            continue;
-        };
+        let (handle, events) = helpers::store_real_log_capped(n_cases);
         group.throughput(Throughput::Elements(events as u64));
         for k in [3_usize, 5, 10] {
             group.bench_with_input(

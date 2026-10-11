@@ -7,6 +7,8 @@
 //!   bpi2020_domestic_declarations.xes       — 7,065 cases, ~87K events (travel permits)
 //!   roadtraffic100traces.xes — 100 cases,   ~1.3K events (road traffic fines)
 
+#[path = "helpers.rs"]
+mod helpers;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 use wasm4pm::advanced_algorithms::discover_heuristic_miner_from_log;
@@ -135,12 +137,7 @@ fn available_datasets() -> Vec<Dataset> {
             "bpi2020",
         ),
         (
-            &[
-                "bench_data/roadtraffic100traces.xes",
-                "../../bench_data/roadtraffic100traces.xes",
-                "/Users/sac/wasm4pm/bench_data/roadtraffic100traces.xes",
-                "~/chatmangpt/pm4py/tests/input_data/roadtraffic100traces.xes",
-            ],
+            helpers::ROADTRAFFIC_CANDIDATES,
             "roadtraffic",
         ),
         (

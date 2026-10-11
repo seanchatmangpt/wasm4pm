@@ -13,6 +13,8 @@
 //! Fallback: if real data is absent (e.g., CI), a synthetic 100-case log is generated
 //! so the bench always produces output regardless of environment.
 
+#[path = "helpers.rs"]
+mod helpers;
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::{collections::BTreeMap, fs, time::Duration};
 
@@ -175,21 +177,15 @@ fn load_dataset(candidates: &[&str], label: &'static str) -> Dataset {
 fn real_datasets() -> Vec<Dataset> {
     vec![
         load_dataset(
-            &["bench_data/sepsis.xes", "../../bench_data/sepsis.xes"],
+            helpers::SEPSIS_CANDIDATES,
             "sepsis",
         ),
         load_dataset(
-            &[
-                "bench_data/bpi2020_domestic_declarations.xes",
-                "../../bench_data/bpi2020_domestic_declarations.xes",
-            ],
+            helpers::BPI2020_DECL_CANDIDATES,
             "bpi2020",
         ),
         load_dataset(
-            &[
-                "~/chatmangpt/pm4py/tests/input_data/roadtraffic100traces.xes",
-                "~/chatmangpt/pm4py/tests/input_data/roadtraffic50traces.xes",
-            ],
+            helpers::ROADTRAFFIC_CANDIDATES,
             "roadtraffic",
         ),
     ]

@@ -1,4 +1,4 @@
-<!-- wasm4pm-doc-status: active; reviewed: 2026-10-10; original: bench_data/README.md; reason: path-local authority or entrypoint -->
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: bench_data/README.md; source-sha256: a312ce7b6b51ee07f4bca3fd6a43bcead34cf5ee0828961fbff3afd96f51f2ff; reason: path-local authority or entrypoint -->
 
 # Benchmark Datasets
 
@@ -10,6 +10,7 @@ Every file below is described as what it actually is, with on-disk md5.
 
 | File | What it actually is | Bytes | md5 |
 |------|--------------------|-------|-----|
+| `sepsis.xes` | **Sepsis Cases — Event Log** (real log; 1,050 cases / 15,214 events). Sourced from `data/Sepsis Cases - Event Log.xes`; md5 verified. Fetched via DOI 10.4121/uuid:915d2bfb-7e84-49ad-a286-dc35f063a460. | 5,441,435 | `90a79e233310a78bff17d9ff718da748` |
 | `bpi2020_domestic_declarations.xes` | **BPI 2020 Domestic Declarations** (real log). Previously mislabeled `bpi2020_travel.xes`; byte-identical to `wasm4pm/tests/fixtures/BPI_2020_DomesticDeclarations.xes`. | 20,497,405 | `e107a70b623704a8c1efa7177102bbf7` |
 | `sepsis_stub_5traces.xes` | **Handcrafted stub** — 5 traces / 37 events. NOT the real Sepsis Cases log (1,050 cases / 15,214 events). Kept only as a smoke-test fixture. | 6,252 | `c3089ced047e5cdd72d8bf305c0f4e6e` |
 | `roadtraffic100traces.xes` | Road Traffic Fine Management, 100-trace sample. | 218,471 | `32b5497568eb60a0320dfea4a369c190` |
@@ -22,7 +23,7 @@ was a saved 404 HTML page and has been deleted.
 
 ## Absent (must be fetched — see MISSING-DATASETS.md)
 
-`sepsis.xes` (real Sepsis Cases log), `bpi2013_incidents.xes`, `bpi2012_loans.xes`,
+`bpi2013_incidents.xes`, `bpi2012_loans.xes`,
 `bpi2017_loans.xes`, `road_traffic_fines.xes`, `bpi2015_building_permits_1.xes`,
 `bpi2019_p2p.xes`. Benches/tests referencing these skip or fail loudly until they
 are present. `scripts/download_datasets.sh` currently refuses to download until

@@ -1,6 +1,11 @@
+<!-- wasm4pm-doc-status: active; reviewed: 2026-08-02; original: bench_data/MISSING-DATASETS.md; source-sha256: 571a60f1dd4dd1009b8ab72eb673414184db32b373d7c6c264cbdfefb7dd8a0c; reason: path-local documentation retained pending domain-specific supersession -->
+
 # Missing Datasets — Status and Fetch Instructions
 
 <!-- wasm4pm-doc-status: active; created: 2026-10-10; context: findings D1–D3 in docs/benchmarks/RESULTS-2026-10-10.md §5 -->
+
+Update 2026-10-10: `sepsis.xes` is now present (md5 `90a79e233310a78bff17d9ff718da748`,
+1,050 cases / 15,214 events) and no longer on the absent list.
 
 This directory previously shipped files cited as real BPI/Sepsis datasets that were
 not what they claimed (stubs, mislabeled copies, saved HTTP error bodies). The
@@ -11,7 +16,6 @@ and how to fetch the real data.
 
 | File | Expected dataset | Expected size | Sources |
 |------|------------------|---------------|---------|
-| `sepsis.xes` | Sepsis Cases — Event Log (1,050 cases / 15,214 events) | ~20 MB uncompressed | DOI [10.4121/uuid:915d2bfb-7e84-49ad-a286-dc35f063a460](https://doi.org/10.4121/uuid:915d2bfb-7e84-49ad-a286-dc35f063a460) |
 | `bpi2013_incidents.xes` | BPI 2013 Incidents (7,554 / 65,533) | ~10 MB | DOI [10.4121/12693914](https://doi.org/10.4121/12693914) |
 | `bpi2012_loans.xes` | BPI 2012 Loan Applications (13,087 / 262,200) | ~50 MB | DOI [10.4121/12689204](https://doi.org/10.4121/12689204) |
 | `bpi2017_loans.xes` | BPI 2017 Loan Applications (31,509 / 1,202,267) | ~100 MB | DOI [10.4121/uuid:5f3067df-f10b-45da-b98b-86ae4c7a310b](https://doi.org/10.4121/uuid:5f3067df-f10b-45da-b98b-86ae4c7a310b) |
