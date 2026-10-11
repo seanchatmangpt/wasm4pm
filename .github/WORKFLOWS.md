@@ -25,7 +25,7 @@ Runs on every commit to main/develop, pull requests, and on manual trigger.
 
 **Test Matrix:**
 ```
-OS:     [ubuntu-latest, macos-latest, windows-latest]
+OS:     [ubuntu-latest, macos-latest] (windows dropped from the test matrix)
 Node:   [18, 20]
 Rust:   [stable, nightly]
 ```

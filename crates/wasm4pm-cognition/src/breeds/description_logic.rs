@@ -368,10 +368,10 @@ mod tests {
     fn oracle_novel_input_full_trace() {
         let input = input(
             vec![
-                fact("dl:subclass:uo_Cat", "uo_Mammal"),
-                fact("dl:subclass:uo_Mammal", "uo_Animal"),
+                fact("dl:subclass:t_Cat", "t_Mammal"),
+                fact("dl:subclass:t_Mammal", "t_Animal"),
             ],
-            vec![sub_goal("uo_Cat:uo_Animal")],
+            vec![sub_goal("t_Cat:t_Animal")],
         );
         let out = DescriptionLogic.run(&input).unwrap();
         let details: Vec<(String, String)> = out
@@ -381,33 +381,33 @@ mod tests {
             .collect();
         let expected = [
             ("normalize", "3 concepts, 2 subclass, 0 conj, 0 exists-rhs, 0 exists-lhs axioms"),
-            ("apply-cr1", "uo_Cat ⊑ uo_Mammal (via uo_Cat ⊑ uo_Mammal)"),
-            ("apply-cr1", "uo_Mammal ⊑ uo_Animal (via uo_Mammal ⊑ uo_Animal)"),
-            ("apply-cr1", "uo_Cat ⊑ uo_Animal (via uo_Mammal ⊑ uo_Animal)"),
+            ("apply-cr1", "t_Cat ⊑ t_Mammal (via t_Cat ⊑ t_Mammal)"),
+            ("apply-cr1", "t_Mammal ⊑ t_Animal (via t_Mammal ⊑ t_Animal)"),
+            ("apply-cr1", "t_Cat ⊑ t_Animal (via t_Mammal ⊑ t_Animal)"),
             ("fixpoint", "saturated: 6 subsumptions, 0 role edges"),
-            ("classify-verdict", "uo_Cat ⊑ uo_Animal : true"),
+            ("classify-verdict", "t_Cat ⊑ t_Animal : true"),
         ];
         assert_eq!(details, expected.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect::<Vec<_>>());
-        assert_eq!(out.facts[0].key, "dl:verdict:uo_Cat:uo_Animal");
+        assert_eq!(out.facts[0].key, "dl:verdict:t_Cat:t_Animal");
         assert_eq!(out.facts[0].value, "true");
-        assert_eq!(out.selected.as_deref(), Some("uo_Cat⊑uo_Animal=true"));
+        assert_eq!(out.selected.as_deref(), Some("t_Cat⊑t_Animal=true"));
         assert_eq!(
             out.explanation,
-            "EL completion (CR1–CR4) to fixpoint over 3 concepts; verdicts: uo_Cat⊑uo_Animal=true"
+            "EL completion (CR1–CR4) to fixpoint over 3 concepts; verdicts: t_Cat⊑t_Animal=true"
         );
     }
 
     #[test]
     fn boundary_forward_vs_reverse() {
         let facts = vec![
-            fact("dl:subclass:uo_Cat", "uo_Mammal"),
-            fact("dl:subclass:uo_Mammal", "uo_Animal"),
+            fact("dl:subclass:t_Cat", "t_Mammal"),
+            fact("dl:subclass:t_Mammal", "t_Animal"),
         ];
         let fwd = DescriptionLogic
-            .run(&input(facts.clone(), vec![sub_goal("uo_Cat:uo_Animal")]))
+            .run(&input(facts.clone(), vec![sub_goal("t_Cat:t_Animal")]))
             .unwrap();
         let rev = DescriptionLogic
-            .run(&input(facts, vec![sub_goal("uo_Animal:uo_Cat")]))
+            .run(&input(facts, vec![sub_goal("t_Animal:t_Cat")]))
             .unwrap();
         assert_eq!(fwd.facts[0].value, "true");
         assert_eq!(rev.facts[0].value, "false");
@@ -449,26 +449,26 @@ mod tests {
     fn refuses_malformed_conj_and_exists_and_goals() {
         // dl:conj without '+' (the U4 oracle refusal input).
         let r1 = DescriptionLogic.run(&input(
-            vec![fact("dl:conj:uo_Cat", "uo_Animal")],
-            vec![sub_goal("uo_Cat:uo_Animal")],
+            vec![fact("dl:conj:t_Cat", "t_Animal")],
+            vec![sub_goal("t_Cat:t_Animal")],
         ));
         assert!(r1.is_err());
         // dl:exists_rhs without '.' in value.
         let r2 = DescriptionLogic.run(&input(
-            vec![fact("dl:exists_rhs:uo_Cat", "uo_rel_uo_Cat")],
-            vec![sub_goal("uo_Cat:uo_Animal")],
+            vec![fact("dl:exists_rhs:t_Cat", "t_rel_uo_Cat")],
+            vec![sub_goal("t_Cat:t_Animal")],
         ));
         assert!(r2.is_err());
         // dl:exists_lhs key without '.'.
         let r3 = DescriptionLogic.run(&input(
-            vec![fact("dl:exists_lhs:uo_rel", "uo_Animal")],
-            vec![sub_goal("uo_Cat:uo_Animal")],
+            vec![fact("dl:exists_lhs:t_rel", "t_Animal")],
+            vec![sub_goal("t_Cat:t_Animal")],
         ));
         assert!(r3.is_err());
         // goal value without ':'.
         let r4 = DescriptionLogic.run(&input(
-            vec![fact("dl:subclass:uo_Cat", "uo_Animal")],
-            vec![sub_goal("uo_Cat_uo_Animal")],
+            vec![fact("dl:subclass:t_Cat", "t_Animal")],
+            vec![sub_goal("t_Cat_uo_Animal")],
         ));
         assert!(r4.is_err());
     }

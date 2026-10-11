@@ -319,13 +319,13 @@ mod tests {
             intent: "coherence".into(),
             candidates: vec![],
             facts: vec![
-                fact("ibe:obs:uo_o1", "true"),
-                fact("ibe:obs:uo_o2", "true"),
-                fact("ibe:obs:uo_o3", "true"),
-                fact("ibe:hyp:uo_grand:covers", "uo_o1,uo_o2,uo_o3"),
-                fact("ibe:hyp:uo_grand:cost", "25"),
-                fact("ibe:hyp:uo_lean:covers", "uo_o1,uo_o2"),
-                fact("ibe:hyp:uo_lean:cost", "2"),
+                fact("ibe:obs:t_o1", "true"),
+                fact("ibe:obs:t_o2", "true"),
+                fact("ibe:obs:t_o3", "true"),
+                fact("ibe:hyp:t_grand:covers", "t_o1,t_o2,t_o3"),
+                fact("ibe:hyp:t_grand:cost", "25"),
+                fact("ibe:hyp:t_lean:covers", "t_o1,t_o2"),
+                fact("ibe:hyp:t_lean:cost", "2"),
             ],
             cases: vec![],
             rules: vec![],
@@ -338,8 +338,8 @@ mod tests {
     /// score = |covered observations| − 0.1·cost, asserted at 4 decimals.
     #[test]
     fn score_formula_fits_all_six_points() {
-        // uo_grand 3/25 -> 0.5000; uo_lean 2/2 -> 1.8000;
-        // pair {uo_grand,uo_lean} 3/27 -> 0.3000.
+        // t_grand 3/25 -> 0.5000; t_lean 2/2 -> 1.8000;
+        // pair {t_grand,t_lean} 3/27 -> 0.3000.
         let out = AbductiveIbe.run(&oracle_novel()).unwrap();
         let scored: Vec<&str> = out
             .inference_trace
@@ -347,7 +347,7 @@ mod tests {
             .filter(|t| t.kind == "score-hypothesis")
             .map(|t| t.detail.as_str())
             .collect();
-        assert_eq!(scored, vec!["uo_grand score=0.5000", "uo_lean score=1.8000", "uo_grand+uo_lean score=0.3000"]);
+        assert_eq!(scored, vec!["t_grand score=0.5000", "t_lean score=1.8000", "t_grand+t_lean score=0.3000"]);
 
         // H1 2/1.0 -> 1.9000; H2 1/1.0 -> 0.9000; H1+H2 2/2.0 -> 1.8000.
         let ex = BreedInput {
@@ -415,30 +415,30 @@ mod tests {
             .map(|t| t.detail.clone())
             .collect::<Vec<_>>();
         assert_eq!(cmp.len(), 2);
-        assert_eq!(cmp[0], "new best uo_grand (0.5000)");
+        assert_eq!(cmp[0], "new best t_grand (0.5000)");
         assert_eq!(
             cmp[1],
-            "new best uo_lean (1.8000 beats uo_grand 0.5000)"
+            "new best t_lean (1.8000 beats t_grand 0.5000)"
         );
         let last = out.inference_trace.last().unwrap();
         assert_eq!(last.kind, "best-explanation");
-        assert_eq!(last.detail, "uo_lean score=1.8000");
+        assert_eq!(last.detail, "t_lean score=1.8000");
     }
 
     #[test]
     fn cost_flip_flips_best() {
         let mut grand_wins = oracle_novel();
         for f in &mut grand_wins.facts {
-            if f.key == "ibe:hyp:uo_grand:cost" {
+            if f.key == "ibe:hyp:t_grand:cost" {
                 f.value = "1".to_string();
             }
         }
         let out = AbductiveIbe.run(&grand_wins).unwrap();
         // grand: 3-0.1=2.9 vs lean: 2-0.2=1.8 vs pair 3-0.3=2.7 -> grand best.
-        assert_eq!(out.selected.as_deref(), Some("uo_grand"));
+        assert_eq!(out.selected.as_deref(), Some("t_grand"));
         assert_eq!(
             out.inference_trace.last().unwrap().detail,
-            "uo_grand score=2.9000"
+            "t_grand score=2.9000"
         );
     }
 
@@ -448,9 +448,9 @@ mod tests {
             intent: "coherence".into(),
             candidates: vec![],
             facts: vec![
-                fact("ibe:obs:uo_o1", "true"),
-                fact("ibe:hyp:uo_h1:covers", "uo_o1"),
-                fact("ibe:hyp:uo_h1:cost", "-3"),
+                fact("ibe:obs:t_o1", "true"),
+                fact("ibe:hyp:t_h1:covers", "t_o1"),
+                fact("ibe:hyp:t_h1:cost", "-3"),
             ],
             cases: vec![],
             rules: vec![],
@@ -467,9 +467,9 @@ mod tests {
             intent: "coherence".into(),
             candidates: vec![],
             facts: vec![
-                fact("ibe:obs:uo_o1", "true"),
-                fact("ibe:hyp:uo_h1:covers", "uo_o1"),
-                fact("ibe:hyp:uo_h1:cost", "abc"),
+                fact("ibe:obs:t_o1", "true"),
+                fact("ibe:hyp:t_h1:covers", "t_o1"),
+                fact("ibe:hyp:t_h1:cost", "abc"),
             ],
             cases: vec![],
             rules: vec![],
@@ -481,7 +481,7 @@ mod tests {
         let no_obs = BreedInput {
             intent: "coherence".into(),
             candidates: vec![],
-            facts: vec![fact("ibe:hyp:uo_h1:covers", "uo_o1")],
+            facts: vec![fact("ibe:hyp:t_h1:covers", "t_o1")],
             cases: vec![],
             rules: vec![],
             goals: vec![],
@@ -492,7 +492,7 @@ mod tests {
         let no_hyp = BreedInput {
             intent: "coherence".into(),
             candidates: vec![],
-            facts: vec![fact("ibe:obs:uo_o1", "true")],
+            facts: vec![fact("ibe:obs:t_o1", "true")],
             cases: vec![],
             rules: vec![],
             goals: vec![],

@@ -373,11 +373,11 @@ mod tests {
     fn oracle_novel_input_trace_sequence() {
         let input = input(
             vec![
-                fact("alp:abducible:uo_leak", "true"),
-                fact("alp:abducible:uo_surge", "true"),
+                fact("alp:abducible:t_leak", "true"),
+                fact("alp:abducible:t_surge", "true"),
             ],
-            vec![rule("uo_r0", &["uo_leak"], "uo_alarm")],
-            vec![goal("uo_alarm")],
+            vec![rule("t_r0", &["t_leak"], "t_alarm")],
+            vec![goal("t_alarm")],
         );
         let out = AbductiveLp.run(&input).unwrap();
         let details: Vec<(String, String)> = out
@@ -386,19 +386,19 @@ mod tests {
             .map(|t| (t.kind.clone(), t.detail.clone()))
             .collect();
         let expected = [
-            ("load-abducibles", "A={uo_leak,uo_surge}, 0 ICs, observe 'uo_alarm'"),
+            ("load-abducibles", "A={t_leak,t_surge}, 0 ICs, observe 't_alarm'"),
             ("candidate-delta", "Δ={}"),
             ("derive", "|LM(P∪Δ)|=0 atoms"),
             ("explain-reject", "Δ={}: observation not derived, ICs ok"),
-            ("candidate-delta", "Δ={uo_leak}"),
+            ("candidate-delta", "Δ={t_leak}"),
             ("derive", "|LM(P∪Δ)|=2 atoms"),
-            ("explain-accept", "Δ={uo_leak} explains 'uo_alarm'"),
-            ("candidate-delta", "Δ={uo_surge}"),
+            ("explain-accept", "Δ={t_leak} explains 't_alarm'"),
+            ("candidate-delta", "Δ={t_surge}"),
             ("derive", "|LM(P∪Δ)|=1 atoms"),
-            ("explain-reject", "Δ={uo_surge}: observation not derived, ICs ok"),
+            ("explain-reject", "Δ={t_surge}: observation not derived, ICs ok"),
             (
                 "explain-reject",
-                "{uo_leak,uo_surge} non-minimal (superset of accepted Δ)",
+                "{t_leak,t_surge} non-minimal (superset of accepted Δ)",
             ),
             ("minimal-set", "1 minimal explanation(s)"),
         ];
@@ -408,11 +408,11 @@ mod tests {
         }
         assert_eq!(details.len(), expected.len());
         assert_eq!(out.facts[0].key, "alp:explanation:0");
-        assert_eq!(out.facts[0].value, "{uo_leak}");
-        assert_eq!(out.selected.as_deref(), Some("{uo_leak}"));
+        assert_eq!(out.facts[0].value, "{t_leak}");
+        assert_eq!(out.selected.as_deref(), Some("{t_leak}"));
         assert_eq!(
             out.explanation,
-            "KKT abduction: 1 minimal explanation(s) of 'uo_alarm' over 2 abducibles."
+            "KKT abduction: 1 minimal explanation(s) of 't_alarm' over 2 abducibles."
         );
     }
 

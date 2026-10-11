@@ -604,7 +604,7 @@ mod tests {
             candidates: vec![],
             facts: vec![Fact {
                 key: "relation".into(),
-                value: "uo_a,uo_b,uo_notarel".into(),
+                value: "ra,rb,rn".into(),
             }],
             cases: vec![],
             rules: vec![],
@@ -627,7 +627,7 @@ mod tests {
             candidates: vec![],
             facts: vec![Fact {
                 key: "relation".into(),
-                value: "uo_a,uo_b".into(),
+                value: "ra,rb".into(),
             }],
             cases: vec![],
             rules: vec![],
@@ -650,11 +650,11 @@ mod tests {
             facts: vec![
                 Fact {
                     key: "relation".into(),
-                    value: "uo_a,uo_b,p".into(),
+                    value: "ra,rb,p".into(),
                 },
                 Fact {
                     key: "relation".into(),
-                    value: "uo_b,uo_c,p".into(),
+                    value: "rb,rc,p".into(),
                 },
             ],
             cases: vec![],
@@ -668,7 +668,7 @@ mod tests {
             .iter()
             .find(|s| s.kind == "allen-compose")
             .unwrap();
-        assert_eq!(compose.detail, "uo_c via uo_b -> uo_a: pi");
+        assert_eq!(compose.detail, "rc via rb -> ra: pi");
     }
 
     #[test]

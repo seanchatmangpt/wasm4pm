@@ -209,8 +209,7 @@ Added release-related scripts:
 │   ├── publish-npm.yml          (existing, )
 │   ├── wasm-build.yml           (existing, )
 │   ├── test.linux.yml           (existing, )
-│   ├── test.macos.yml           (existing, )
-│   └── test.windows.yml         (existing, )
+│   └── test.macos.yml           (existing, )
 ├── scripts/
 │   ├── verify-release.sh        ← NEW
 │   ├── verify-versions.sh       ← NEW
@@ -384,7 +383,7 @@ Current test suite:
 
 The new workflows coexist with existing workflows:
 - `publish-npm.yml` - , still works
-- `test.linux.yml`, `test.macos.yml`, `test.windows.yml` - , still work
+- `test.linux.yml`, `test.macos.yml` - , still work (test.windows.yml removed; Windows dropped from CI per the no-Windows CI decision)
 - `wasm-build.yml` - , still works
 
 New workflows are recommended:
